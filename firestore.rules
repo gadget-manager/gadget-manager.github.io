@@ -1,0 +1,12 @@
+// firestore.rules
+// Firebaseコンソール → Firestore → ルール に貼り付けてください
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 自分のデータのみ読み書きできる
+    match /users/{userId}/gadgets/{gadgetId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

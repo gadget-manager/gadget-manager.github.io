@@ -1,0 +1,1092 @@
+// lib/screens/add_edit_screen.dart
+
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+import '../models/gadget.dart';
+import '../providers/auth_provider.dart';
+import '../providers/category_provider.dart';
+import '../providers/gadget_provider.dart';
+import '../providers/sale_platform_provider.dart';
+import '../providers/status_provider.dart';
+import '../utils/app_theme.dart';
+import '../utils/breakpoint.dart';
+import '../utils/responsive_nav.dart';
+import '../utils/formatters.dart';
+import '../widgets/gadget_image.dart';
+import '../widgets/manage_bodies.dart';
+import '../widgets/star_rating.dart';
+
+class AddEditScreen extends StatefulWidget {
+  final Gadget? gadget;
+  final bool openSaleMode;
+  final bool asSheet;
+
+  const AddEditScreen({
+    super.key,
+    this.gadget,
+    this.openSaleMode = false,
+    this.asSheet = false,
+  });
+
+  @override
+  State<AddEditScreen> createState() => _AddEditScreenState();
+}
+
+// ガジェットの新規登録・編集・売却記録フォームを開く共通ヘルパー。
+// PC（600px以上）は幅600pxのダイアログ、スマホは通常の画面遷移。
+// ダイアログでは「閉じる／保存」ボタン付きのシート用レイアウトを使う。
+Future<void> openGadgetForm(
+  BuildContext context, {
+  Gadget? gadget,
+  bool openSaleMode = false,
+}) =>
+    pushResponsive<void>(
+      context,
+      AddEditScreen(
+        gadget: gadget,
+        openSaleMode: openSaleMode,
+        asSheet: !isMobileLayout(context),
+      ),
+    );
+
+class _AddEditScreenState extends State<AddEditScreen>
+    with TickerProviderStateMixin {
+
+  late TabController _tabCtrl;
+  bool get isEdit => widget.gadget != null;
+
+  // ── ガジェット情報 ──────────────────────────
+  final _nameCtrl          = TextEditingController();
+  final _manufacturerCtrl  = TextEditingController();
+  final _modelNumberCtrl   = TextEditingController();
+  final _urlCtrl           = TextEditingController();
+  final _purchaseShopCtrl  = TextEditingController();
+  final _purchasePriceCtrl = TextEditingController();
+  List<String> _tagList        = [];
+  final _tagInputCtrl          = TextEditingController();
+  final _memoCtrl          = TextEditingController();
+  final _wishReasonCtrl    = TextEditingController();
+  final _purchaseTriggerCtrl = TextEditingController();
+  GadgetCategory _category       = GadgetCategory.other;
+  String?        _customCategoryId;
+  GadgetStatus   _status         = GadgetStatus.owned;
+  String?        _customStatusId;
+  int            _rating         = 0;  // 評価（0〜5。0は未評価）
+  DateTime  _purchaseDate   = DateTime.now();
+  List<String> _existingImageUrls = [];
+  List<Uint8List> _newImageFiles  = [];
+
+  // ── 売却情報 ────────────────────────────────
+  final _salePlatformCtrl = TextEditingController();
+  final _salePriceCtrl    = TextEditingController();
+  final _shippingFeeCtrl  = TextEditingController(text: '0');
+  final _saleUrlCtrl      = TextEditingController();
+  final _saleMemoCtrl     = TextEditingController();
+  DateTime _saleDate      = DateTime.now();
+
+  // 新規登録画面では売却タブは不要（売却は編集画面からのみ）。
+  // 欲しい・購入予定でも売却タブ不要。
+  bool get _showSaleTab =>
+      isEdit &&
+      _status != GadgetStatus.wanted &&
+      _status != GadgetStatus.planToBuy;
+
+  int get _tabCount => _showSaleTab ? 2 : 1;
+
+  void _rebuildTabCtrl({int? forceIndex}) {
+    final newLen = _tabCount;
+    if (_tabCtrl.length != newLen) {
+      final newIdx = (forceIndex ?? _tabCtrl.index).clamp(0, newLen - 1);
+      _tabCtrl.dispose();
+      _tabCtrl = TabController(length: newLen, vsync: this, initialIndex: newIdx);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final initialStatus = widget.gadget?.status ?? GadgetStatus.owned;
+    final isWishStatus = initialStatus == GadgetStatus.wanted ||
+        initialStatus == GadgetStatus.planToBuy;
+    final initialLength = (!isEdit || isWishStatus) ? 1 : 2;
+    _tabCtrl = TabController(
+      length: initialLength,
+      vsync: this,
+      initialIndex: (widget.openSaleMode && !isWishStatus) ? 1 : 0,
+    );
+
+    if (isEdit) {
+      final g = widget.gadget!;
+      _nameCtrl.text           = g.name;
+      _manufacturerCtrl.text   = g.manufacturer ?? '';
+      _modelNumberCtrl.text    = g.modelNumber ?? '';
+      _urlCtrl.text            = g.productUrl ?? '';
+      _purchaseShopCtrl.text   = g.purchaseShop;
+      _purchasePriceCtrl.text  = g.purchasePrice.toString();
+      _tagList                 = List.from(g.tags);
+      _memoCtrl.text           = g.memo ?? '';
+      _wishReasonCtrl.text     = g.wishReason ?? '';
+      _purchaseTriggerCtrl.text = g.purchaseTrigger ?? '';
+      _category                = g.category;
+      _customCategoryId        = g.customCategory;
+      _status                  = g.status;
+      _customStatusId          = g.customStatus;
+      _rating                  = g.rating;
+      _purchaseDate            = g.purchaseDate;
+      _existingImageUrls       = List.from(g.imageUrls);
+
+      if (g.saleInfo != null) {
+        _salePlatformCtrl.text = g.saleInfo!.platform;
+        _salePriceCtrl.text    = g.saleInfo!.salePrice.toString();
+        _shippingFeeCtrl.text  = g.saleInfo!.shippingFee.toString();
+        _saleUrlCtrl.text      = g.saleInfo!.saleUrl ?? '';
+        _saleMemoCtrl.text     = g.saleInfo!.saleMemo ?? '';
+        _saleDate              = g.saleInfo!.saleDate;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    for (final c in [
+      _nameCtrl, _manufacturerCtrl, _modelNumberCtrl,
+      _urlCtrl, _purchaseShopCtrl, _purchasePriceCtrl,
+      _tagInputCtrl, _memoCtrl, _wishReasonCtrl, _purchaseTriggerCtrl,
+      _salePlatformCtrl, _salePriceCtrl, _shippingFeeCtrl,
+      _saleUrlCtrl, _saleMemoCtrl,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  // ── ステータス選択ヘルパー ──────────────────
+  bool isStatusSelected(StatusItem item) {
+    if (item.isBuiltIn && item.builtInStatus != null) {
+      return _status == item.builtInStatus && _customStatusId == null;
+    }
+    return _status == GadgetStatus.custom && _customStatusId == item.id;
+  }
+
+  void selectStatus(StatusItem item) {
+    if (item.isBuiltIn && item.builtInStatus != null) {
+      _status = item.builtInStatus!;
+      _customStatusId = null;
+    } else {
+      _status = GadgetStatus.custom;
+      _customStatusId = item.id;
+    }
+    _rebuildTabCtrl();
+  }
+
+  // ── 画像選択 ─────────────────────────────────
+  Future<void> _pickImage({ImageSource source = ImageSource.gallery}) async {
+    final total = _existingImageUrls.length + _newImageFiles.length;
+    if (total >= 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('写真は最大5枚まで追加できます')),
+      );
+      return;
+    }
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: source, imageQuality: 80);
+    if (picked != null) {
+      final bytes = await picked.readAsBytes();
+      setState(() => _newImageFiles.add(bytes));
+    }
+  }
+
+  // ── 保存 ─────────────────────────────────────
+  Future<void> _save() async {
+    if (_nameCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('商品名を入力してください')),
+      );
+      return;
+    }
+
+    final uid = context.read<AuthProvider>().uid!;
+    final gp  = context.read<GadgetProvider>();
+
+    SaleInfo? saleInfo;
+    if (_status == GadgetStatus.sold || _salePriceCtrl.text.isNotEmpty) {
+      final sp = int.tryParse(_salePriceCtrl.text.replaceAll(',', '')) ?? 0;
+      if (sp > 0) {
+        saleInfo = SaleInfo(
+          platform:    _salePlatformCtrl.text.trim().isNotEmpty
+              ? _salePlatformCtrl.text.trim()
+              : 'その他',
+          salePrice:   sp,
+          saleDate:    _saleDate,
+          shippingFee: int.tryParse(_shippingFeeCtrl.text.replaceAll(',', '')) ?? 0,
+          saleUrl:     _saleUrlCtrl.text.trim().isNotEmpty ? _saleUrlCtrl.text.trim() : null,
+          saleMemo:    _saleMemoCtrl.text.trim().isNotEmpty ? _saleMemoCtrl.text.trim() : null,
+        );
+      }
+    }
+
+    final gadget = Gadget(
+      id:              isEdit ? widget.gadget!.id : null,
+      name:            _nameCtrl.text.trim(),
+      manufacturer:    _manufacturerCtrl.text.trim().isNotEmpty ? _manufacturerCtrl.text.trim() : null,
+      modelNumber:     _modelNumberCtrl.text.trim().isNotEmpty ? _modelNumberCtrl.text.trim() : null,
+      category:        _category,
+      customCategory:  _category == GadgetCategory.custom ? _customCategoryId : null,
+      status:          saleInfo != null ? GadgetStatus.sold : _status,
+      customStatus:    saleInfo != null ? null : _customStatusId,
+      purchasePrice:   int.tryParse(_purchasePriceCtrl.text.replaceAll(',', '')) ?? 0,
+      purchaseDate:    _purchaseDate,
+      purchaseShop:    _purchaseShopCtrl.text.trim(),
+      productUrl:      _urlCtrl.text.trim().isNotEmpty ? _urlCtrl.text.trim() : null,
+      imageUrls:       _existingImageUrls,
+      tags:            List<String>.from(_tagList),
+      rating:          _rating,
+      memo:            _memoCtrl.text.trim().isNotEmpty ? _memoCtrl.text.trim() : null,
+      wishReason:      _wishReasonCtrl.text.trim().isNotEmpty ? _wishReasonCtrl.text.trim() : null,
+      purchaseTrigger: _purchaseTriggerCtrl.text.trim().isNotEmpty ? _purchaseTriggerCtrl.text.trim() : null,
+      saleInfo:        saleInfo,
+      createdAt:       isEdit ? widget.gadget!.createdAt : null,
+    );
+
+    try {
+      if (isEdit) {
+        await gp.updateGadget(uid, gadget, _newImageFiles);
+      } else {
+        await gp.addGadget(uid, gadget, _newImageFiles);
+      }
+      if (mounted) Navigator.pop(context);
+    } on TimeoutException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(
+              '保存がタイムアウトしました。写真の枚数やサイズが大きすぎる可能性があります。'
+              '枚数を減らすか、画質を下げて再度お試しください。')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('保存に失敗しました: $e')));
+      }
+    }
+  }
+
+  // ── UI ───────────────────────────────────────
+  @override
+  Widget build(BuildContext context) {
+    final gp = context.watch<GadgetProvider>();
+    final platforms = context.watch<SalePlatformProvider>().platforms;
+
+    if (widget.asSheet) {
+      return _buildSheetContent(gp, platforms);
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isEdit ? 'ガジェットを編集' : 'ガジェットを追加'),
+        actions: [
+          TextButton(
+            onPressed: gp.saving ? null : _save,
+            child: const Text('保存', style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w700)),
+          ),
+        ],
+        bottom: _buildTabBar(),
+      ),
+      body: _buildBody(gp, platforms),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: _buildBottomBar(gp),
+        ),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildTabBar() {
+    if (_showSaleTab) {
+      return TabBar(
+        controller: _tabCtrl,
+        tabs: const [Tab(text: '📦 基本情報'), Tab(text: '💰 売却情報')],
+        labelColor: AppColors.accent,
+        unselectedLabelColor: Colors.grey,
+        indicatorColor: AppColors.accent,
+      );
+    }
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(46),
+      child: TabBar(
+        controller: _tabCtrl,
+        tabs: [
+          Tab(text: (_status == GadgetStatus.wanted ||
+                      _status == GadgetStatus.planToBuy ||
+                      _status == GadgetStatus.cancelled)
+              ? '🛍️ 購入予定情報'
+              : '📦 基本情報'),
+        ],
+        labelColor: AppColors.accent,
+        unselectedLabelColor: Colors.grey,
+        indicatorColor: AppColors.accent,
+      ),
+    );
+  }
+
+  Widget _buildBody(GadgetProvider gp, List<SalePlatform> platforms) {
+    return _showSaleTab
+        ? TabBarView(
+            controller: _tabCtrl,
+            children: [
+              _BasicInfoTab(state: this),
+              _SaleInfoTab(state: this, gp: gp, platforms: platforms),
+            ],
+          )
+        : _BasicInfoTab(state: this);
+  }
+
+  Widget _buildSaveButton(GadgetProvider gp) {
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: ElevatedButton(
+        onPressed: gp.saving ? null : _save,
+        style: ElevatedButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+        ),
+        child: gp.saving
+            ? const SizedBox(height: 20, width: 20,
+                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+            : const Text('💾 保存する'),
+      ),
+    );
+  }
+
+  Widget _buildBottomBar(GadgetProvider gp) {
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: 54,
+            child: OutlinedButton(
+              onPressed: () => Navigator.pop(context),
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              child: const Text('閉じる'),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: _buildSaveButton(gp)),
+      ],
+    );
+  }
+
+  // ── ボトムシート（しおり）表示用レイアウト ──────
+  Widget _buildSheetContent(GadgetProvider gp, List<SalePlatform> platforms) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isEdit ? 'ガジェットを編集' : 'ガジェットを追加',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+        _buildTabBar(),
+        Expanded(child: _buildBody(gp, platforms)),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: _buildBottomBar(gp),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ─── 基本情報タブ ─────────────────────────────────────────────────────────
+
+class _BasicInfoTab extends StatefulWidget {
+  final _AddEditScreenState state;
+  const _BasicInfoTab({required this.state});
+  @override
+  State<_BasicInfoTab> createState() => _BasicInfoTabState();
+}
+
+class _BasicInfoTabState extends State<_BasicInfoTab> {
+  _AddEditScreenState get s => widget.state;
+
+  bool get _isWishStatus =>
+      s._status == GadgetStatus.wanted ||
+      s._status == GadgetStatus.planToBuy ||
+      s._status == GadgetStatus.cancelled;
+
+  bool isCategorySelected(CategoryItem item) {
+    if (item.isBuiltIn && item.builtInCategory != null) {
+      return s._category == item.builtInCategory && s._customCategoryId == null;
+    }
+    return s._category == GadgetCategory.custom && s._customCategoryId == item.id;
+  }
+
+  void selectCategory(CategoryItem item) {
+    if (item.isBuiltIn && item.builtInCategory != null) {
+      s._category = item.builtInCategory!;
+      s._customCategoryId = null;
+    } else {
+      s._category = GadgetCategory.custom;
+      s._customCategoryId = item.id;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statuses   = context.watch<StatusProvider>().statuses;
+    final categories = context.watch<CategoryProvider>().categories;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ─── ガジェット情報セクション ─────────────────────
+          _FormSection(
+            title: '📦 ガジェット情報',
+            children: [
+              _Label('📸 写真（最大5枚）'),
+              _ImagePicker(
+                existingUrls: s._existingImageUrls,
+                newFiles: s._newImageFiles,
+                onAddGallery: () => s._pickImage(source: ImageSource.gallery),
+                onAddCamera: () => s._pickImage(source: ImageSource.camera),
+                onRemoveExisting: (i) => setState(() => s._existingImageUrls.removeAt(i)),
+                onRemoveNew: (i) => setState(() => s._newImageFiles.removeAt(i)),
+              ),
+              const SizedBox(height: 14),
+
+              _Label('📦 商品名 *'),
+              TextField(controller: s._nameCtrl,
+                  decoration: const InputDecoration(hintText: 'iPhone 15 Pro Max')),
+              const SizedBox(height: 14),
+
+              _Label('🏭 メーカー'),
+              TextField(controller: s._manufacturerCtrl,
+                  decoration: const InputDecoration(hintText: 'Apple')),
+              const SizedBox(height: 14),
+
+              _Label('🔢 型番'),
+              TextField(controller: s._modelNumberCtrl,
+                  decoration: const InputDecoration(hintText: 'A3108')),
+              const SizedBox(height: 14),
+
+              _Label('💴 ${_isWishStatus ? "予定" : ""}価格'),
+              TextField(controller: s._purchasePriceCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(hintText: '59800')),
+              const SizedBox(height: 14),
+
+              _Label('🔗 商品URL'),
+              TextField(
+                controller: s._urlCtrl,
+                decoration: const InputDecoration(hintText: 'https://www.amazon.co.jp/...'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // ─── 購入情報セクション ────────────────────────
+          _FormSection(
+            title: '🛒 購入情報',
+            children: [
+              _Label(_isWishStatus ? '🛒 購入予定店舗' : '🛒 購入場所'),
+              _ShopChips(
+                shops: context.watch<PurchaseShopProvider>().platforms,
+                selected: s._purchaseShopCtrl.text,
+                onSelect: (name) => setState(() => s._purchaseShopCtrl.text = name),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: s._purchaseShopCtrl,
+                  decoration: InputDecoration(hintText: _isWishStatus ? '家電量販店、Amazon...' : 'Amazon')),
+              const SizedBox(height: 14),
+
+              _Label(_isWishStatus ? '📅 購入予定日' : '📅 購入日'),
+              _DatePicker(
+                date: s._purchaseDate,
+                onPick: (d) => setState(() => s._purchaseDate = d),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // ─── ステータス・カテゴリセクション ────────────────
+          _FormSection(
+            title: '📌 ステータス・カテゴリ',
+            children: [
+              _LabelWithEdit('📌 ステータス', onEdit: _editStatuses),
+              Wrap(
+                spacing: 6, runSpacing: 6,
+                children: statuses.map((item) {
+                  final sel = s.isStatusSelected(item);
+                  return GestureDetector(
+                    onTap: () => setState(() => s.selectStatus(item)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: sel ? AppColors.primary : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: sel ? AppColors.primary : Colors.grey.shade200),
+                      ),
+                      child: Text('${item.emoji} ${item.name}',
+                        style: TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.w600,
+                          color: sel ? Colors.white : Colors.black54,
+                        )),
+                    ),
+                  );
+                }).toList(),
+              ),
+
+              const SizedBox(height: 10),
+              _Label('⭐ 評価'),
+              StarRating(
+                value: s._rating,
+                onChanged: (v) => setState(() => s._rating = v),
+              ),
+
+              if (_isWishStatus) ...[
+                const SizedBox(height: 10),
+                _Label('💗 欲しいと思った理由'),
+                TextField(
+                  controller: s._wishReasonCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(hintText: 'デザインが好き、仕事に必要...'),
+                ),
+                const SizedBox(height: 10),
+                _Label('💡 購入のきっかけ'),
+                TextField(
+                  controller: s._purchaseTriggerCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(hintText: 'レビュー動画を見た、友人に勧められた...'),
+                ),
+              ],
+              const SizedBox(height: 14),
+
+              _LabelWithEdit('🏷️ カテゴリ', onEdit: _editCategories),
+              Wrap(
+                spacing: 6, runSpacing: 6,
+                children: categories.map((item) {
+                  final sel = isCategorySelected(item);
+                  return GestureDetector(
+                    onTap: () => setState(() => selectCategory(item)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: sel ? AppColors.primary : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: sel ? AppColors.primary : Colors.grey.shade200),
+                      ),
+                      child: Text('${item.emoji} ${item.name}',
+                        style: TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.w600,
+                          color: sel ? Colors.white : Colors.black54,
+                        )),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // ─── メモ・備考セクション ──────────────────────
+          _FormSection(
+            title: '📝 メモ・備考',
+            children: [
+              TextField(
+                controller: s._memoCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(hintText: '自由記入...'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          const SizedBox(height: 80),
+        ],
+      ),
+    );
+  }
+
+  // 設定画面と同じステータス管理／カテゴリ管理を開く。
+  // チップ一覧はProviderを監視しているので変更はすぐ反映される。入力中の内容は
+  // 親のStateが保持しているので消えない。閉じた後、選択中の項目が削除されていたら既定に戻す。
+  Future<void> _editStatuses() async {
+    await showManageDialog(context, '📌 ステータスを管理', const StatusManageList());
+    if (!mounted) return;
+    final statuses = context.read<StatusProvider>().statuses;
+    if (!statuses.any(s.isStatusSelected)) {
+      setState(() {
+        s._status = GadgetStatus.owned;
+        s._customStatusId = null;
+        s._rebuildTabCtrl();
+      });
+    }
+  }
+
+  Future<void> _editCategories() async {
+    await showManageDialog(context, '🏷️ カテゴリを管理', const CategoryManageList());
+    if (!mounted) return;
+    final categories = context.read<CategoryProvider>().categories;
+    if (!categories.any(isCategorySelected)) {
+      setState(() {
+        s._category = GadgetCategory.other;
+        s._customCategoryId = null;
+      });
+    }
+  }
+}
+
+// ─── 売却情報タブ ─────────────────────────────────────────────────────────
+
+class _SaleInfoTab extends StatefulWidget {
+  final _AddEditScreenState state;
+  final GadgetProvider gp;
+  final List<SalePlatform> platforms;
+  const _SaleInfoTab({required this.state, required this.gp, required this.platforms});
+  @override
+  State<_SaleInfoTab> createState() => _SaleInfoTabState();
+}
+
+class _SaleInfoTabState extends State<_SaleInfoTab> {
+  _AddEditScreenState get s => widget.state;
+
+  int get _purchasePrice =>
+      int.tryParse(s._purchasePriceCtrl.text.replaceAll(',', '')) ?? 0;
+  int get _salePrice =>
+      int.tryParse(s._salePriceCtrl.text.replaceAll(',', '')) ?? 0;
+  int get _shippingFee =>
+      int.tryParse(s._shippingFeeCtrl.text.replaceAll(',', '')) ?? 0;
+  int get _profit => _salePrice - _shippingFee - _purchasePrice;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasData = _salePrice > 0 && _purchasePrice > 0;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 購入情報サマリー
+          if (widget.state.widget.gadget != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0FDF4),
+                border: Border.all(color: const Color(0xFFBBF7D0)),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(children: [
+                Text(s._category.emoji, style: const TextStyle(fontSize: 24)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s._nameCtrl.text,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  Text(
+                    '購入価格：${formatYen(_purchasePrice)}　(${formatDate(s._purchaseDate)} · ${s._purchaseShopCtrl.text})',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                ])),
+              ]),
+            ),
+            const SizedBox(height: 14),
+          ],
+
+          // 売却先
+          _Label('🏪 売却先'),
+          Wrap(
+            spacing: 8, runSpacing: 8,
+            children: widget.platforms.map((p) {
+              final sel = s._salePlatformCtrl.text == p.name;
+              return GestureDetector(
+                onTap: () => setState(() => s._salePlatformCtrl.text = p.name),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: sel ? AppColors.primary : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                        color: sel ? AppColors.primary : Colors.grey.shade200),
+                  ),
+                  child: Text('${p.emoji} ${p.name}',
+                      style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600,
+                          color: sel ? Colors.white : Colors.black54)),
+                ),
+              );
+            }).toList(),
+          ),
+          GestureDetector(
+            onTap: () => showManageDialog(
+                context, '💰 売却先を管理', const SalePlatformManageList()),
+            child: const Padding(
+              padding: EdgeInsets.only(top: 6, bottom: 2),
+              child: Text('＋ カスタマイズはこちら',
+                  style: TextStyle(fontSize: 11, color: AppColors.accent)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: s._salePlatformCtrl,
+            decoration: const InputDecoration(hintText: 'またはショップ名を直接入力...'),
+          ),
+          const SizedBox(height: 14),
+
+          // 金額・日付
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _Label('💴 売却金額'),
+              TextField(
+                controller: s._salePriceCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(hintText: '45000'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ])),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _Label('📅 売却日'),
+              _DatePicker(
+                  date: s._saleDate,
+                  onPick: (d) => setState(() => s._saleDate = d)),
+            ])),
+          ]),
+          const SizedBox(height: 14),
+
+          // 送料・手数料
+          _Label('🚚 送料・手数料（任意）'),
+          TextField(
+            controller: s._shippingFeeCtrl,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(hintText: '0'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 14),
+
+          // 出品URL
+          _Label('🔗 出品URL（任意）'),
+          TextField(controller: s._saleUrlCtrl,
+              decoration: const InputDecoration(hintText: 'https://jp.mercari.com/...')),
+          const SizedBox(height: 14),
+
+          // 売却メモ
+          _Label('📝 売却メモ（任意）'),
+          TextField(
+            controller: s._saleMemoCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(hintText: '箱・付属品あり。即日発送...'),
+          ),
+          const SizedBox(height: 16),
+
+          // 損益プレビュー
+          if (hasData)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: _profit >= 0
+                      ? [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)]
+                      : [const Color(0xFFFFF1F2), const Color(0xFFFFE4E6)],
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('📊 損益プレビュー',
+                      style: TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700,
+                        color: _profit >= 0
+                            ? const Color(0xFF166534)
+                            : AppColors.loss,
+                      )),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${formatYen(_salePrice)} − ${formatYen(_shippingFee)}手数料 − ${formatYen(_purchasePrice)} =',
+                          style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      ),
+                      Text(
+                        formatProfit(_profit),
+                        style: TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.w800,
+                          color: _profit >= 0 ? AppColors.profit : AppColors.loss,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+          const SizedBox(height: 80),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── 汎用ウィジェット ────────────────────────────────────────────────────────
+
+class _FormSection extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  const _FormSection({required this.title, required this.children});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title,
+            style: const TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.primary)),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    ),
+  );
+}
+
+class _Label extends StatelessWidget {
+  final String text;
+  const _Label(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(text,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.black54)),
+  );
+}
+
+class _ShopChips extends StatelessWidget {
+  final List<SalePlatform> shops;
+  final String selected;
+  final ValueChanged<String> onSelect;
+  const _ShopChips({required this.shops, required this.selected, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 6, runSpacing: 6,
+    children: shops.map((p) {
+      final sel = selected == p.name;
+      return GestureDetector(
+        onTap: () => onSelect(p.name),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: sel ? AppColors.primary : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: sel ? AppColors.primary : Colors.grey.shade200),
+          ),
+          child: Text('${p.emoji} ${p.name}',
+              style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w600,
+                color: sel ? Colors.white : Colors.black54,
+              )),
+        ),
+      );
+    }).toList(),
+  );
+}
+
+class _LabelWithEdit extends StatelessWidget {
+  final String text;
+  final VoidCallback onEdit;
+  const _LabelWithEdit(this.text, {required this.onEdit});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: _Label(text)),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: TextButton(
+          onPressed: onEdit,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          child: const Text('✏️ 編集'),
+        ),
+      ),
+    ],
+  );
+}
+
+class _DatePicker extends StatelessWidget {
+  final DateTime date;
+  final ValueChanged<DateTime> onPick;
+  const _DatePicker({required this.date, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () async {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: date,
+        firstDate: DateTime(2000),
+        lastDate: DateTime.now().add(const Duration(days: 365)),
+        locale: const Locale('ja', 'JP'),
+      );
+      if (picked != null) onPick(picked);
+    },
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F2F5),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        const Text('📅', style: TextStyle(fontSize: 16)),
+        const SizedBox(width: 8),
+        Text(formatDate(date),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+      ]),
+    ),
+  );
+}
+
+class _ImagePicker extends StatelessWidget {
+  final List<String> existingUrls;
+  final List<Uint8List> newFiles;
+  final VoidCallback onAddGallery;
+  final VoidCallback onAddCamera;
+  final ValueChanged<int> onRemoveExisting;
+  final ValueChanged<int> onRemoveNew;
+
+  const _ImagePicker({
+    required this.existingUrls,
+    required this.newFiles,
+    required this.onAddGallery,
+    required this.onAddCamera,
+    required this.onRemoveExisting,
+    required this.onRemoveNew,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final total = existingUrls.length + newFiles.length;
+    return Row(
+      children: [
+        ...existingUrls.asMap().entries.map((e) => _Thumb(
+          child: GadgetImage(data: e.value, fit: BoxFit.cover),
+          onRemove: () => onRemoveExisting(e.key),
+        )),
+        ...newFiles.asMap().entries.map((e) => _Thumb(
+          child: Image.memory(e.value, fit: BoxFit.cover),
+          onRemove: () => onRemoveNew(e.key),
+        )),
+        if (total < 5)
+          Stack(
+            children: [
+              GestureDetector(
+                onTap: onAddGallery,
+                child: Container(
+                  width: 64, height: 64,
+                  margin: const EdgeInsets.only(right: 8),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey.shade300, width: 2),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.add_photo_alternate_outlined, color: Colors.grey),
+                ),
+              ),
+              Positioned(
+                bottom: 2, right: 10,
+                child: GestureDetector(
+                  onTap: onAddCamera,
+                  child: Container(
+                    width: 24, height: 24,
+                    decoration: const BoxDecoration(
+                      color: AppColors.accent,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.photo_camera, color: Colors.white, size: 14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  final Widget child;
+  final VoidCallback onRemove;
+  const _Thumb({required this.child, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Container(
+        width: 64, height: 64,
+        margin: const EdgeInsets.only(right: 8, top: 4),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: const Color(0xFFE8EEFF),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+      Positioned(
+        top: 0, right: 4,
+        child: GestureDetector(
+          onTap: onRemove,
+          child: Container(
+            width: 18, height: 18,
+            decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+            child: const Icon(Icons.close, color: Colors.white, size: 12),
+          ),
+        ),
+      ),
+    ],
+  );
+}
