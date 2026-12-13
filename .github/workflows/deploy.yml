@@ -26,11 +26,20 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build web --release --base-href "/"
+      - run: flutter build web --release --base-href /app/
+
+      # 公開用フォルダ：トップ（/）にLP、/app/ にFlutterアプリ
+      - name: Assemble public/
+        run: |
+          rm -rf public
+          mkdir -p public/app
+          cp -R site/. public/
+          cp -R build/web/. public/app/
+          rm -f public/assets/screens/.gitkeep
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web
+          path: public
 
   deploy:
     needs: build
