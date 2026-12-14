@@ -92,8 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       body: Column(
         children: [
-          _buildHeader(),
-          _buildNavTabs(gp),
+          _buildHeaderArea(gp),
           Expanded(
             child: IndexedStack(
               index: _tab.index,
@@ -106,14 +105,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// タイトル行＋タブ。白背景と下境界線は全幅、中身は設定画面と同じ最大幅で中央寄せ。
+  Widget _buildHeaderArea(GadgetProvider gp) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+      ),
+      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kSettingsMaxWidth),
+          child: Padding(
+            // 設定画面のカード列（ListView padding 16）と左右端を揃える
+            padding: const EdgeInsets.symmetric(horizontal: kContentHPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [_buildHeader(), _buildNavTabs(gp)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeader() {
     final auth = context.read<AuthProvider>();
-    return Container(
-      color: Colors.white,
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 10,
-        left: 20, right: 20, bottom: 10,
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
           const Text('📦 ガジェット記録',
@@ -143,58 +162,60 @@ class _HomeScreenState extends State<HomeScreen> {
       HomeTab.plan:  planGadgets(gp).length,
       HomeTab.sale:  saleGadgets(gp).length,
     };
-    return Container(
+    // 4タブを幅いっぱいに均等配置（スクロールなし）
+    return SizedBox(
       height: 48,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-      ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
         children: HomeTab.values.map((t) {
           final isActive = _tab == t;
           final count = counts[t];
-          return InkWell(
-            onTap: () => setState(() {
-              _tab = t;
-              _fabMenuOpen = false;
-            }),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: isActive ? AppColors.accent : Colors.transparent,
-                    width: 2.5,
+          return Expanded(
+            child: InkWell(
+              onTap: () => setState(() {
+                _tab = t;
+                _fabMenuOpen = false;
+              }),
+              child: Container(
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: isActive ? AppColors.accent : Colors.transparent,
+                      width: 2.5,
+                    ),
                   ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Text('${t.emoji} ${t.label}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                        color: isActive ? AppColors.accent : Colors.grey,
-                      )),
-                  if (count != null) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: isActive ? AppColors.accent : Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text('$count',
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${t.emoji} ${t.label}',
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isActive ? Colors.white : Colors.black54,
+                            fontSize: 14,
+                            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                            color: isActive ? AppColors.accent : Colors.grey,
                           )),
-                    ),
-                  ],
-                ],
+                      if (count != null) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: isActive ? AppColors.accent : Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text('$count',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isActive ? Colors.white : Colors.black54,
+                              )),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           );
@@ -263,6 +284,9 @@ List<Gadget> saleGadgets(GadgetProvider gp) => gp.applySort(gp.unfiltered.where(
 // サマリーボックスの最大幅（PCで横に伸びすぎないように）
 const double kSummaryMaxWidth = 720;
 
+// 一覧タブ・ヘッダーの左右パディング（設定画面の ListView padding と同値）
+const double kContentHPadding = 16;
+
 class _GadgetTabBody extends StatelessWidget {
   final List<Gadget> Function(GadgetProvider) select;
   final String emptyMessage;
@@ -274,23 +298,25 @@ class _GadgetTabBody extends StatelessWidget {
     final list = select(gp);
     return ValueListenableBuilder<ViewMode>(
       valueListenable: viewModeNotifier,
-      builder: (context, viewMode, _) => Column(
-        children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: kSummaryMaxWidth),
-              child: const SummaryCard(),
-            ),
+      // 設定画面と同じ最大幅で中央寄せ（それ未満の幅では全幅）
+      builder: (context, viewMode, _) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kSettingsMaxWidth),
+          child: Column(
+            children: [
+              const SummaryCard(),
+              _ActionBar(gp: gp, currentMode: viewMode, onModeChanged: _setViewMode),
+              Expanded(
+                child: gp.loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : list.isEmpty
+                        ? _EmptyState(message: emptyMessage)
+                        : _GadgetListView(gadgets: list, gp: gp, viewMode: viewMode),
+              ),
+            ],
           ),
-          _ActionBar(gp: gp, currentMode: viewMode, onModeChanged: _setViewMode),
-          Expanded(
-            child: gp.loading
-                ? const Center(child: CircularProgressIndicator())
-                : list.isEmpty
-                    ? _EmptyState(message: emptyMessage)
-                    : _GadgetListView(gadgets: list, gp: gp, viewMode: viewMode),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -416,7 +442,7 @@ class _ActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      padding: const EdgeInsets.fromLTRB(kContentHPadding, 6, kContentHPadding, 6),
       color: Colors.white,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
