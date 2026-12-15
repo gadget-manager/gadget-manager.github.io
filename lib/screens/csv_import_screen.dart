@@ -27,7 +27,6 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
   bool _importing = false;
 
   // 購入日が空の行は読み込み日を購入日にする（重複判定もこの日付で行う）。
-  final DateTime _today = DateUtils.dateOnly(DateTime.now());
 
   late final List<CsvGadgetRow> _newRows;
   late final List<(CsvGadgetRow, Gadget)> _dupRows;  // (CSVの行, 既存ガジェット)
@@ -42,7 +41,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
     _newRows = [];
     _dupRows = [];
     for (final row in widget.result.rows) {
-      final hit = existing[GadgetCsv.duplicateKey(row.name, row.purchaseDate ?? _today)];
+      final hit = existing[GadgetCsv.duplicateKey(row.name, row.purchaseDate)];
       if (hit != null) {
         _dupRows.add((row, hit));
       } else {
@@ -152,8 +151,8 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
         : row.hasSale
             ? SaleInfo(
                 platform:    row.salePlatform ?? existing?.saleInfo?.platform ?? '',
-                salePrice:   row.salePrice ?? 0,
-                saleDate:    row.saleDate!,
+                salePrice:   row.salePrice,
+                saleDate:    row.saleDate,
                 shippingFee: row.shippingFee ?? 0,
                 saleUrl:     existing?.saleInfo?.saleUrl,
                 saleMemo:    existing?.saleInfo?.saleMemo,
@@ -182,7 +181,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
       status:          status.$1,
       customStatus:    status.$2,
       purchasePrice:   pick(CsvCol.purchasePrice, row.purchasePrice, (g) => g.purchasePrice),
-      purchaseDate:    row.purchaseDate ?? existing?.purchaseDate ?? _today,
+      purchaseDate:    pick(CsvCol.purchaseDate, row.purchaseDate, (g) => g.purchaseDate),
       purchaseShop:    pick(CsvCol.purchaseShop, row.purchaseShop, (g) => g.purchaseShop),
       productUrl:      pick(CsvCol.productUrl, row.productUrl, (g) => g.productUrl),
       imageUrls:       images.take(5).toList(),
@@ -192,6 +191,21 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
       wishReason:      pick(CsvCol.wishReason, row.wishReason, (g) => g.wishReason),
       purchaseTrigger: pick(CsvCol.purchaseTrigger, row.purchaseTrigger, (g) => g.purchaseTrigger),
       saleInfo:        saleInfo,
+      // CSVにある列は「不明」の有無をCSVに合わせ、ない列は既存データのまま
+      unknownFields: {
+        for (final (col, field) in const [
+          (CsvCol.purchasePrice, UnknownField.purchasePrice),
+          (CsvCol.purchaseDate, UnknownField.purchaseDate),
+          (CsvCol.purchaseShop, UnknownField.purchaseShop),
+          (CsvCol.salePrice, UnknownField.salePrice),
+          (CsvCol.saleDate, UnknownField.saleDate),
+          (CsvCol.salePlatform, UnknownField.salePlatform),
+        ])
+          if (cols.contains(col)
+              ? row.unknownFields.contains(field)
+              : (existing?.isUnknown(field) ?? false))
+            field,
+      },
     );
   }
 
@@ -242,7 +256,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
                     dense: true,
                     title: Text(row.name),
                     subtitle: Text(
-                        '${row.rowNumber}行目・購入日 ${GadgetCsv.formatIsoDate(row.purchaseDate ?? _today)}'),
+                        '${row.rowNumber}行目・購入日 ${row.purchaseDate == null ? '—' : GadgetCsv.formatIsoDate(row.purchaseDate!)}'),
                   ),
               ],
             ),

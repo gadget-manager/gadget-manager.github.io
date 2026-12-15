@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gadget_manager/models/gadget.dart';
+import 'package:gadget_manager/models/gadget_groups.dart';
 import 'package:gadget_manager/providers/auth_provider.dart';
 import 'package:gadget_manager/providers/category_provider.dart';
 import 'package:gadget_manager/providers/gadget_provider.dart';
@@ -311,20 +312,163 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    for (final status in ['Sony WH-1000XM5', 'iPad mini']) {
-      testWidgets('幅${w}px・$status（売却予定/売却済）の詳細にも削除ボタン', (tester) async {
+    for (final (status, mobileLabel, pcLabel) in [
+      ('Sony WH-1000XM5', '売る予定\nのもの', '売る予定のもの'),
+      ('iPad mini', '過去に\n持ってたもの', '過去に持ってたもの'),
+    ]) {
+      testWidgets('幅${w}px・$status（売る予定/売却済）の詳細にも削除ボタン', (tester) async {
         await _pumpHome(tester, width, height);
-        // 売却予定・売却済みは「売却予定」タブ（スマホは下部ナビ、PCは上部タブ）
+        // 売却予定は「売る予定のもの」、売却済みは「過去に持ってたもの」タブ
         await tester.tap(isMobile
-            ? find.text('売却予定').last
+            ? find.text(mobileLabel)
             : find.descendant(
                 of: find.byKey(const ValueKey('homeTabs')),
-                matching: find.textContaining('売却予定')));
+                matching: find.textContaining(pcLabel)));
         await tester.pumpAndSettle();
         await tester.tap(find.text(status).first);
         await tester.pumpAndSettle();
         expect(find.byTooltip('削除'), findsOneWidget);
       });
     }
+
+    // ── タブ・SUMMARY・内訳・不明 ─────────────────────────────
+    Future<void> openTab(WidgetTester tester, GadgetGroup g) async {
+      final mobileLabels = {
+        GadgetGroup.owned: '今持ってる\nもの',
+        GadgetGroup.wanted: '欲しい\nもの',
+        GadgetGroup.toSell: '売る予定\nのもの',
+        GadgetGroup.past: '過去に\n持ってたもの',
+      };
+      await tester.tap(isMobile
+          ? find.text(mobileLabels[g]!)
+          : find.descendant(
+              of: find.byKey(const ValueKey('homeTabs')),
+              matching: find.textContaining(g.label)));
+      await tester.pumpAndSettle();
+    }
+
+    Finder summaryText(String text) => find.descendant(
+        of: find.byType(SummaryCard).hitTestable(), matching: find.text(text));
+
+    testWidgets('幅${w}px・タブ名・並び順とSUMMARYの切り替え', (tester) async {
+      await _pumpHome(tester, width, height);
+      if (!isMobile) {
+        final tabs = find.byKey(const ValueKey('homeTabs'));
+        final xs = [
+          for (final g in GadgetGroup.values)
+            tester.getCenter(find.descendant(of: tabs, matching: find.textContaining(g.label))).dx,
+        ];
+        expect(xs, orderedEquals([...xs]..sort()));
+        expect(find.descendant(of: tabs, matching: find.textContaining('設定')), findsOneWidget);
+      }
+      // 今持ってるもの：件数／購入額合計（全部で6件）
+      expect(summaryText('全部で6件'), findsOneWidget);
+      expect(summaryText('購入額合計'), findsOneWidget);
+      expect(summaryText('累計収益'), findsNothing);
+      await _shot('tab_owned_$w');
+
+      await openTab(tester, GadgetGroup.wanted);
+      expect(summaryText('価格合計'), findsOneWidget);
+      expect(summaryText('全部で6件'), findsOneWidget);
+
+      await openTab(tester, GadgetGroup.toSell);
+      expect(summaryText('売却予定額合計'), findsOneWidget);
+      expect(find.text('Sony WH-1000XM5').hitTestable(), findsOneWidget);
+
+      await openTab(tester, GadgetGroup.past);
+      expect(summaryText('売却額合計'), findsOneWidget);
+      expect(summaryText('累計収益'), findsOneWidget);
+      expect(find.text('iPad mini').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _shot('tab_past_$w');
+
+      // 見出しタップ → 内訳画面（4タブの件数・累計収益・収支グラフ）
+      await tester.tap(summaryText('全部で6件'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StatsChartScreen), findsOneWidget);
+      final screen = find.byType(StatsChartScreen);
+      for (final g in GadgetGroup.values) {
+        expect(find.descendant(of: screen, matching: find.text(g.label)), findsOneWidget);
+      }
+      expect(find.descendant(of: screen, matching: find.text('全部で6件')), findsOneWidget);
+      expect(find.descendant(of: screen, matching: find.text('📈 収支グラフ')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _shot('breakdown_$w');
+    });
+
+    testWidgets('幅${w}px・過去に持ってたものへ移動して戻す', (tester) async {
+      await _pumpHome(tester, width, height);
+      final gp = tester.element(find.byType(HomeScreen)).read<GadgetProvider>();
+      Gadget mac() => gp.unfiltered.firstWhere((g) => g.name == 'MacBook Air M3');
+      await tester.tap(find.text('MacBook Air M3'));
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('過去に持ってたものに移動'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(mac().status, GadgetStatus.pastOwned);
+      // 詳細画面は最新の内容に更新される（バッジ・ボタンが切り替わる）
+      expect(find.descendant(of: find.byType(DetailScreen), matching: find.text('過去に持ってた')),
+          findsOneWidget);
+      expect(find.text('今持ってるものに戻す'), findsOneWidget);
+      await _shot('detail_past_$w');
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('今持ってるものに戻す'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(mac().status, GadgetStatus.owned);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('幅${w}px・価格を「不明」にして保存→詳細にすぐ反映', (tester) async {
+      await _pumpHome(tester, width, height);
+      final gp = tester.element(find.byType(HomeScreen)).read<GadgetProvider>();
+      await tester.tap(find.text('MacBook Air M3'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, '編集'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddEditScreen), findsOneWidget);
+
+      // 価格・購入日・購入場所を「不明」に
+      final checks = find.descendant(of: find.byType(AddEditScreen), matching: find.byType(Checkbox));
+      await tester.ensureVisible(checks.at(0));
+      await tester.tap(checks.at(0));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('❓ 不明').first);
+      await tester.tap(find.text('❓ 不明').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(checks.at(1));
+      await tester.tap(checks.at(1));
+      await tester.pumpAndSettle();
+      // 不明にした入力欄は無効
+      final priceField = find.descendant(
+          of: find.byType(AddEditScreen), matching: find.byType(TextField)).at(3);
+      expect(tester.widget<TextField>(priceField).enabled, isFalse);
+      expect(tester.takeException(), isNull);
+      await _shot('form_unknown_$w');
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('💾 保存する'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      final mac = gp.unfiltered.firstWhere((g) => g.name == 'MacBook Air M3');
+      expect(mac.purchasePrice, isNull);
+      expect(mac.purchaseDate, isNull);
+      expect(mac.unknownFields,
+          {UnknownField.purchasePrice, UnknownField.purchaseDate, UnknownField.purchaseShop});
+
+      // 詳細画面（開いたまま）が最新の内容になっている
+      final detail = find.byType(DetailScreen);
+      expect(detail, findsOneWidget);
+      expect(find.descendant(of: detail, matching: find.text('¥164,800')), findsNothing);
+      expect(find.descendant(of: detail, matching: find.text('不明')), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
+      await _shot('detail_unknown_$w');
+    });
   }
 }

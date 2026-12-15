@@ -79,7 +79,8 @@ class _AddEditScreenState extends State<AddEditScreen>
   GadgetStatus   _status         = GadgetStatus.owned;
   String?        _customStatusId;
   int            _rating         = 0;  // 評価（0〜5。0は未評価）
-  DateTime  _purchaseDate   = DateTime.now();
+  DateTime? _purchaseDate;            // null は未設定
+  final Set<String> _unknown = {};     // 「不明」にした項目（UnknownField）
   List<String> _existingImageUrls = [];
   List<Uint8List> _newImageFiles  = [];
 
@@ -89,7 +90,7 @@ class _AddEditScreenState extends State<AddEditScreen>
   final _shippingFeeCtrl  = TextEditingController(text: '0');
   final _saleUrlCtrl      = TextEditingController();
   final _saleMemoCtrl     = TextEditingController();
-  DateTime _saleDate      = DateTime.now();
+  DateTime? _saleDate;                  // null は未設定
 
   // 新規登録画面では売却タブは不要（売却は編集画面からのみ）。
   // 欲しい・購入予定でも売却タブ不要。
@@ -132,7 +133,8 @@ class _AddEditScreenState extends State<AddEditScreen>
       _modelNumberCtrl.text    = g.modelNumber ?? '';
       _urlCtrl.text            = g.productUrl ?? '';
       _purchaseShopCtrl.text   = g.purchaseShop;
-      _purchasePriceCtrl.text  = g.purchasePrice.toString();
+      _purchasePriceCtrl.text  = g.purchasePrice?.toString() ?? '';
+      _unknown.addAll(g.unknownFields);
       _tagList                 = List.from(g.tags);
       _memoCtrl.text           = g.memo ?? '';
       _wishReasonCtrl.text     = g.wishReason ?? '';
@@ -147,7 +149,7 @@ class _AddEditScreenState extends State<AddEditScreen>
 
       if (g.saleInfo != null) {
         _salePlatformCtrl.text = g.saleInfo!.platform;
-        _salePriceCtrl.text    = g.saleInfo!.salePrice.toString();
+        _salePriceCtrl.text    = g.saleInfo!.salePrice?.toString() ?? '';
         _shippingFeeCtrl.text  = g.saleInfo!.shippingFee.toString();
         _saleUrlCtrl.text      = g.saleInfo!.saleUrl ?? '';
         _saleMemoCtrl.text     = g.saleInfo!.saleMemo ?? '';
@@ -190,6 +192,20 @@ class _AddEditScreenState extends State<AddEditScreen>
     }
     _rebuildTabCtrl();
   }
+
+  // ── 「不明」 ───────────────────────────────────
+  bool isUnknown(String field) => _unknown.contains(field);
+
+  void setUnknown(String field, bool value) => setState(() {
+        if (value) {
+          _unknown.add(field);
+        } else {
+          _unknown.remove(field);
+        }
+      });
+
+  static int? _parseAmount(TextEditingController c) =>
+      int.tryParse(c.text.replaceAll(',', '').trim());
 
   // ── 画像選択 ─────────────────────────────────
   bool get _imagesFull => _existingImageUrls.length + _newImageFiles.length >= 5;
@@ -281,22 +297,39 @@ class _AddEditScreenState extends State<AddEditScreen>
     final uid = context.read<AuthProvider>().uid!;
     final gp  = context.read<GadgetProvider>();
 
+    // 必須は商品名だけ。不明の項目は値を null にし、unknownFields に記録する（0 と区別）
+    final unknown = Set<String>.from(_unknown);
+    bool u(String f) => unknown.contains(f);
+
+    // 売却情報：売却タブがあり、何か入力されているか売却済み／売却記録モードのときだけ持つ
+    final saleEntered = widget.openSaleMode ||
+        _status == GadgetStatus.sold ||
+        _salePlatformCtrl.text.trim().isNotEmpty ||
+        _salePriceCtrl.text.trim().isNotEmpty ||
+        _saleDate != null ||
+        _saleUrlCtrl.text.trim().isNotEmpty ||
+        _saleMemoCtrl.text.trim().isNotEmpty ||
+        unknown.any(UnknownField.sale.contains);
     SaleInfo? saleInfo;
-    if (_status == GadgetStatus.sold || _salePriceCtrl.text.isNotEmpty) {
-      final sp = int.tryParse(_salePriceCtrl.text.replaceAll(',', '')) ?? 0;
-      if (sp > 0) {
-        saleInfo = SaleInfo(
-          platform:    _salePlatformCtrl.text.trim().isNotEmpty
-              ? _salePlatformCtrl.text.trim()
-              : 'その他',
-          salePrice:   sp,
-          saleDate:    _saleDate,
-          shippingFee: int.tryParse(_shippingFeeCtrl.text.replaceAll(',', '')) ?? 0,
-          saleUrl:     _saleUrlCtrl.text.trim().isNotEmpty ? _saleUrlCtrl.text.trim() : null,
-          saleMemo:    _saleMemoCtrl.text.trim().isNotEmpty ? _saleMemoCtrl.text.trim() : null,
-        );
-      }
+    if (_showSaleTab && saleEntered) {
+      saleInfo = SaleInfo(
+        platform:    u(UnknownField.salePlatform) ? '' : _salePlatformCtrl.text.trim(),
+        salePrice:   u(UnknownField.salePrice) ? null : _parseAmount(_salePriceCtrl),
+        saleDate:    u(UnknownField.saleDate) ? null : _saleDate,
+        shippingFee: _parseAmount(_shippingFeeCtrl) ?? 0,
+        saleUrl:     _saleUrlCtrl.text.trim().isNotEmpty ? _saleUrlCtrl.text.trim() : null,
+        saleMemo:    _saleMemoCtrl.text.trim().isNotEmpty ? _saleMemoCtrl.text.trim() : null,
+      );
+    } else {
+      unknown.removeAll(UnknownField.sale);
     }
+
+    // 売却記録モード、または売却情報を入れたら売却済みにする。
+    // ただし「売却予定」はそのまま（売却情報の金額＝売却予定額として使う）
+    final status = widget.openSaleMode ||
+            (saleInfo != null && _status != GadgetStatus.planToSell)
+        ? GadgetStatus.sold
+        : _status;
 
     final gadget = Gadget(
       id:              isEdit ? widget.gadget!.id : null,
@@ -305,11 +338,11 @@ class _AddEditScreenState extends State<AddEditScreen>
       modelNumber:     _modelNumberCtrl.text.trim().isNotEmpty ? _modelNumberCtrl.text.trim() : null,
       category:        _category,
       customCategory:  _category == GadgetCategory.custom ? _customCategoryId : null,
-      status:          saleInfo != null ? GadgetStatus.sold : _status,
-      customStatus:    saleInfo != null ? null : _customStatusId,
-      purchasePrice:   int.tryParse(_purchasePriceCtrl.text.replaceAll(',', '')) ?? 0,
-      purchaseDate:    _purchaseDate,
-      purchaseShop:    _purchaseShopCtrl.text.trim(),
+      status:          status,
+      customStatus:    status == GadgetStatus.custom ? _customStatusId : null,
+      purchasePrice:   u(UnknownField.purchasePrice) ? null : _parseAmount(_purchasePriceCtrl),
+      purchaseDate:    u(UnknownField.purchaseDate) ? null : _purchaseDate,
+      purchaseShop:    u(UnknownField.purchaseShop) ? '' : _purchaseShopCtrl.text.trim(),
       productUrl:      _urlCtrl.text.trim().isNotEmpty ? _urlCtrl.text.trim() : null,
       imageUrls:       _existingImageUrls,
       tags:            List<String>.from(_tagList),
@@ -319,6 +352,7 @@ class _AddEditScreenState extends State<AddEditScreen>
       purchaseTrigger: _purchaseTriggerCtrl.text.trim().isNotEmpty ? _purchaseTriggerCtrl.text.trim() : null,
       saleInfo:        saleInfo,
       createdAt:       isEdit ? widget.gadget!.createdAt : null,
+      unknownFields:   unknown,
     );
 
     try {
@@ -573,9 +607,15 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
               const SizedBox(height: 14),
 
               _Label('💴 ${_isWishStatus ? "予定" : ""}価格'),
-              TextField(controller: s._purchasePriceCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(hintText: '59800')),
+              _WithUnknown(
+                value: s.isUnknown(UnknownField.purchasePrice),
+                onChanged: (v) => s.setUnknown(UnknownField.purchasePrice, v),
+                child: TextField(controller: s._purchasePriceCtrl,
+                    enabled: !s.isUnknown(UnknownField.purchasePrice),
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                        hintText: s.isUnknown(UnknownField.purchasePrice) ? '不明' : '59800')),
+              ),
               const SizedBox(height: 14),
 
               _Label('🔗 商品URL'),
@@ -595,17 +635,38 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
               _ShopChips(
                 shops: context.watch<PurchaseShopProvider>().platforms,
                 selected: s._purchaseShopCtrl.text,
-                onSelect: (name) => setState(() => s._purchaseShopCtrl.text = name),
+                unknown: s.isUnknown(UnknownField.purchaseShop),
+                onSelect: (name) => setState(() {
+                  s._purchaseShopCtrl.text = name;
+                  s._unknown.remove(UnknownField.purchaseShop);
+                }),
+                onUnknown: () => setState(() {
+                  s._purchaseShopCtrl.clear();
+                  s._unknown.add(UnknownField.purchaseShop);
+                }),
               ),
               const SizedBox(height: 8),
               TextField(controller: s._purchaseShopCtrl,
-                  decoration: InputDecoration(hintText: _isWishStatus ? '家電量販店、Amazon...' : 'Amazon')),
+                  onChanged: (v) {
+                    if (v.isNotEmpty && s.isUnknown(UnknownField.purchaseShop)) {
+                      s.setUnknown(UnknownField.purchaseShop, false);
+                    }
+                  },
+                  decoration: InputDecoration(
+                      hintText: s.isUnknown(UnknownField.purchaseShop)
+                          ? '不明'
+                          : (_isWishStatus ? '家電量販店、Amazon...' : 'Amazon'))),
               const SizedBox(height: 14),
 
               _Label(_isWishStatus ? '📅 購入予定日' : '📅 購入日'),
-              _DatePicker(
-                date: s._purchaseDate,
-                onPick: (d) => setState(() => s._purchaseDate = d),
+              _WithUnknown(
+                value: s.isUnknown(UnknownField.purchaseDate),
+                onChanged: (v) => s.setUnknown(UnknownField.purchaseDate, v),
+                child: _DatePicker(
+                  date: s._purchaseDate,
+                  unknown: s.isUnknown(UnknownField.purchaseDate),
+                  onPick: (d) => setState(() => s._purchaseDate = d),
+                ),
               ),
             ],
           ),
@@ -757,17 +818,17 @@ class _SaleInfoTab extends StatefulWidget {
 class _SaleInfoTabState extends State<_SaleInfoTab> {
   _AddEditScreenState get s => widget.state;
 
-  int get _purchasePrice =>
-      int.tryParse(s._purchasePriceCtrl.text.replaceAll(',', '')) ?? 0;
-  int get _salePrice =>
-      int.tryParse(s._salePriceCtrl.text.replaceAll(',', '')) ?? 0;
-  int get _shippingFee =>
-      int.tryParse(s._shippingFeeCtrl.text.replaceAll(',', '')) ?? 0;
-  int get _profit => _salePrice - _shippingFee - _purchasePrice;
+  int? get _purchasePrice => s.isUnknown(UnknownField.purchasePrice)
+      ? null : _AddEditScreenState._parseAmount(s._purchasePriceCtrl);
+  int? get _salePrice => s.isUnknown(UnknownField.salePrice)
+      ? null : _AddEditScreenState._parseAmount(s._salePriceCtrl);
+  int get _shippingFee => _AddEditScreenState._parseAmount(s._shippingFeeCtrl) ?? 0;
+  int get _profit => _salePrice! - _shippingFee - _purchasePrice!;
 
   @override
   Widget build(BuildContext context) {
-    final hasData = _salePrice > 0 && _purchasePrice > 0;
+    // 購入額・売却額の両方がわかるときだけ損益を出す
+    final hasData = _salePrice != null && _purchasePrice != null;
 
     // スクロール領域は全幅のまま、中身だけ共通の最大幅に収める
     return SingleChildScrollView(
@@ -795,7 +856,9 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
                   Text(s._nameCtrl.text,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                   Text(
-                    '購入価格：${formatYen(_purchasePrice)}　(${formatDate(s._purchaseDate)} · ${s._purchaseShopCtrl.text})',
+                    '購入価格：${formatYenOrBlank(_purchasePrice, unknown: s.isUnknown(UnknownField.purchasePrice))}'
+                    '　(${formatDateOrBlank(s._purchaseDate, unknown: s.isUnknown(UnknownField.purchaseDate))}'
+                    ' · ${textOrBlank(s._purchaseShopCtrl.text, unknown: s.isUnknown(UnknownField.purchaseShop))})',
                     style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                 ])),
@@ -808,10 +871,15 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
           _Label('🏪 売却先'),
           Wrap(
             spacing: 8, runSpacing: 8,
-            children: widget.platforms.map((p) {
-              final sel = s._salePlatformCtrl.text == p.name;
+            children: [
+              ...widget.platforms.map((p) {
+              final sel = s._salePlatformCtrl.text == p.name &&
+                  !s.isUnknown(UnknownField.salePlatform);
               return GestureDetector(
-                onTap: () => setState(() => s._salePlatformCtrl.text = p.name),
+                onTap: () => setState(() {
+                  s._salePlatformCtrl.text = p.name;
+                  s._unknown.remove(UnknownField.salePlatform);
+                }),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
@@ -826,7 +894,16 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
                           color: sel ? Colors.white : Colors.black54)),
                 ),
               );
-            }).toList(),
+            }),
+              _UnknownChip(
+                selected: s.isUnknown(UnknownField.salePlatform),
+                large: true,
+                onTap: () => setState(() {
+                  s._salePlatformCtrl.clear();
+                  s._unknown.add(UnknownField.salePlatform);
+                }),
+              ),
+            ],
           ),
           GestureDetector(
             onTap: () => showManageDialog(
@@ -840,29 +917,42 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
           const SizedBox(height: 10),
           TextField(
             controller: s._salePlatformCtrl,
-            decoration: const InputDecoration(hintText: 'またはショップ名を直接入力...'),
+            onChanged: (v) {
+              if (v.isNotEmpty && s.isUnknown(UnknownField.salePlatform)) {
+                s.setUnknown(UnknownField.salePlatform, false);
+              }
+            },
+            decoration: InputDecoration(
+                hintText: s.isUnknown(UnknownField.salePlatform)
+                    ? '不明'
+                    : 'またはショップ名を直接入力...'),
           ),
           const SizedBox(height: 14),
 
-          // 金額・日付
-          Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _Label('💴 売却金額'),
-              TextField(
-                controller: s._salePriceCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(hintText: '45000'),
-                onChanged: (_) => setState(() {}),
-              ),
-            ])),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _Label('📅 売却日'),
-              _DatePicker(
-                  date: s._saleDate,
-                  onPick: (d) => setState(() => s._saleDate = d)),
-            ])),
-          ]),
+          // 金額・日付（それぞれ「不明」チェックつき）
+          _Label('💴 売却金額'),
+          _WithUnknown(
+            value: s.isUnknown(UnknownField.salePrice),
+            onChanged: (v) => s.setUnknown(UnknownField.salePrice, v),
+            child: TextField(
+              controller: s._salePriceCtrl,
+              enabled: !s.isUnknown(UnknownField.salePrice),
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                  hintText: s.isUnknown(UnknownField.salePrice) ? '不明' : '45000'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _Label('📅 売却日'),
+          _WithUnknown(
+            value: s.isUnknown(UnknownField.saleDate),
+            onChanged: (v) => s.setUnknown(UnknownField.saleDate, v),
+            child: _DatePicker(
+                date: s._saleDate,
+                unknown: s.isUnknown(UnknownField.saleDate),
+                onPick: (d) => setState(() => s._saleDate = d)),
+          ),
           const SizedBox(height: 14),
 
           // 送料・手数料
@@ -919,7 +1009,7 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
                     children: [
                       Expanded(
                         child: Text(
-                          '${formatYen(_salePrice)} − ${formatYen(_shippingFee)}手数料 − ${formatYen(_purchasePrice)} =',
+                          '${formatYen(_salePrice!)} − ${formatYen(_shippingFee)}手数料 − ${formatYen(_purchasePrice!)} =',
                           style: const TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                       ),
@@ -988,14 +1078,23 @@ class _Label extends StatelessWidget {
 class _ShopChips extends StatelessWidget {
   final List<SalePlatform> shops;
   final String selected;
+  final bool unknown;
   final ValueChanged<String> onSelect;
-  const _ShopChips({required this.shops, required this.selected, required this.onSelect});
+  final VoidCallback onUnknown;
+  const _ShopChips({
+    required this.shops,
+    required this.selected,
+    required this.unknown,
+    required this.onSelect,
+    required this.onUnknown,
+  });
 
   @override
   Widget build(BuildContext context) => Wrap(
     spacing: 6, runSpacing: 6,
-    children: shops.map((p) {
-      final sel = selected == p.name;
+    children: [
+      ...shops.map((p) {
+      final sel = !unknown && selected == p.name;
       return GestureDetector(
         onTap: () => onSelect(p.name),
         child: Container(
@@ -1012,7 +1111,72 @@ class _ShopChips extends StatelessWidget {
               )),
         ),
       );
-    }).toList(),
+    }),
+      _UnknownChip(selected: unknown, onTap: onUnknown),
+    ],
+  );
+}
+
+/// 選択肢の最後に置く「不明」チップ
+class _UnknownChip extends StatelessWidget {
+  final bool selected;
+  final bool large;
+  final VoidCallback onTap;
+  const _UnknownChip({required this.selected, required this.onTap, this.large = false});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      padding: large
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 7)
+          : const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: selected ? AppColors.primary : Colors.white,
+        borderRadius: BorderRadius.circular(large ? 20 : 16),
+        border: Border.all(color: selected ? AppColors.primary : Colors.grey.shade200),
+      ),
+      child: Text('❓ 不明',
+          style: TextStyle(
+            fontSize: large ? 13 : 11, fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : Colors.black54,
+          )),
+    ),
+  );
+}
+
+/// 入力欄の横に「不明」チェックを付ける
+class _WithUnknown extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final Widget child;
+  const _WithUnknown({required this.value, required this.onChanged, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: child),
+      const SizedBox(width: 4),
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Checkbox(
+                value: value,
+                onChanged: (v) => onChanged(v ?? false),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              const Text('不明', style: TextStyle(fontSize: 13, color: Colors.black54)),
+            ],
+          ),
+        ),
+      ),
+    ],
   );
 }
 
@@ -1044,16 +1208,17 @@ class _LabelWithEdit extends StatelessWidget {
 }
 
 class _DatePicker extends StatelessWidget {
-  final DateTime date;
+  final DateTime? date;          // null は未設定
+  final bool unknown;            // 不明のときは入力できない
   final ValueChanged<DateTime> onPick;
-  const _DatePicker({required this.date, required this.onPick});
+  const _DatePicker({required this.date, required this.onPick, this.unknown = false});
 
   @override
   Widget build(BuildContext context) => GestureDetector(
-    onTap: () async {
+    onTap: unknown ? null : () async {
       final picked = await showDatePicker(
         context: context,
-        initialDate: date,
+        initialDate: date ?? DateTime.now(),
         firstDate: DateTime(2000),
         lastDate: DateTime.now().add(const Duration(days: 365)),
         locale: const Locale('ja', 'JP'),
@@ -1063,14 +1228,19 @@ class _DatePicker extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F2F5),
+        color: unknown ? const Color(0xFFF7F7F9) : const Color(0xFFF0F2F5),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(children: [
         const Text('📅', style: TextStyle(fontSize: 16)),
         const SizedBox(width: 8),
-        Text(formatDate(date),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        Text(
+            unknown ? '不明' : (date == null ? '未設定（タップして選択）' : formatDate(date!)),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: date == null || unknown ? FontWeight.w400 : FontWeight.w600,
+              color: date == null || unknown ? Colors.grey : null,
+            )),
       ]),
     ),
   );

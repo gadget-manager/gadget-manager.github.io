@@ -8,6 +8,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/gadget.dart';
+import '../models/gadget_groups.dart';
 import '../providers/gadget_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
@@ -60,15 +61,19 @@ class MonthlyStats {
     final purchases = <(int, int)>[];
     final sales     = <(int, int)>[];
     final profits   = <(int, int)>[];
+    // 金額・日付が不明・未入力のものは、その月に計上できないので除外する
     for (final g in gadgets) {
       if (_notPurchased.contains(g.status)) continue;
-      purchases.add((_monthKey(g.purchaseDate), g.purchasePrice));
+      if (g.purchaseDate != null && g.purchasePrice != null) {
+        purchases.add((_monthKey(g.purchaseDate!), g.purchasePrice!));
+      }
       final si = g.saleInfo;
-      if (g.status == GadgetStatus.sold && si != null) {
-        final k = _monthKey(si.saleDate);
-        sales.add((k, si.salePrice));
+      if (g.status == GadgetStatus.sold && si != null && si.saleDate != null) {
+        final k = _monthKey(si.saleDate!);
+        if (si.salePrice != null) sales.add((k, si.salePrice!));
         // 収益はアプリ全体（SUMMARYの累計収益）と同じく送料・手数料を差し引いた値
-        profits.add((k, g.profit ?? 0));
+        final p = g.profit;
+        if (p != null) profits.add((k, p));
       }
     }
 
@@ -137,8 +142,11 @@ class _StatsChartScreenState extends State<StatsChartScreen> {
     final stats = MonthlyStats.compute(gp.unfiltered, _period, DateTime.now());
     final visible = gp.amountVisible;
 
+    final byGroup = GroupSummary.byGroup(gp.unfiltered);
+    final soldProfit = totalSoldProfit(gp.unfiltered);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('📈 収支グラフ')),
+      appBar: AppBar(title: const Text('📊 内訳')),
       // スクロール領域は全幅のまま、中身だけ共通の最大幅に収める
       body: SingleChildScrollView(
         child: ContentWidth(
@@ -147,6 +155,14 @@ class _StatsChartScreenState extends State<StatsChartScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+          // ─── 4タブの件数と金額・累計収益 ───────────────────
+          _BreakdownCard(byGroup: byGroup, total: gp.unfiltered.length, visible: visible),
+          const SizedBox(height: 12),
+          _ProfitCard(profit: soldProfit, visible: visible),
+          const SizedBox(height: 24),
+          const Text('📈 収支グラフ',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.primary)),
+          const SizedBox(height: 10),
           _PeriodSelector(
             value: _period,
             onChanged: (p) => setState(() => _period = p),
@@ -184,6 +200,104 @@ class _StatsChartScreenState extends State<StatsChartScreen> {
       ),
     );
   }
+}
+
+/// 4タブそれぞれの件数と金額
+class _BreakdownCard extends StatelessWidget {
+  final Map<GadgetGroup, GroupSummary> byGroup;
+  final int total;
+  final bool visible;
+  const _BreakdownCard({required this.byGroup, required this.total, required this.visible});
+
+  @override
+  Widget build(BuildContext context) {
+    String yen(int v) => visible ? formatYen(v) : '¥●●●●';
+    List<String> amounts(GadgetGroup g, GroupSummary s) => switch (g) {
+          GadgetGroup.owned  => ['購入額 ${yen(s.purchaseTotal)}'],
+          GadgetGroup.wanted => ['価格 ${yen(s.purchaseTotal)}'],
+          GadgetGroup.toSell => ['購入額 ${yen(s.purchaseTotal)}', '売却予定額 ${yen(s.saleTotal)}'],
+          GadgetGroup.past   => ['購入額 ${yen(s.purchaseTotal)}', '売却額 ${yen(s.saleTotal)}'],
+        };
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('全部で$total件',
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primary)),
+          const SizedBox(height: 6),
+          for (final g in GadgetGroup.values) ...[
+            Divider(height: 1, color: Colors.grey.shade200),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(g.emoji, style: const TextStyle(fontSize: 18)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(g.label,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(amounts(g, byGroup[g]!).join('　'),
+                            style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                      ],
+                    ),
+                  ),
+                  Text('${byGroup[g]!.count}件',
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 累計収益（売却済みのもの）
+class _ProfitCard extends StatelessWidget {
+  final int profit;
+  final bool visible;
+  const _ProfitCard({required this.profit, required this.visible});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        colors: [AppColors.primary, AppColors.accent],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      children: [
+        const Expanded(
+          child: Text('累計収益（売却額 − 購入額 − 手数料）',
+              style: TextStyle(color: Colors.white70, fontSize: 12)),
+        ),
+        Text(visible ? formatProfit(profit) : '¥●●●●',
+            style: TextStyle(
+              color: profit >= 0 ? const Color(0xFF86efac) : const Color(0xFFfca5a5),
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+            )),
+      ],
+    ),
+  );
 }
 
 class _PeriodSelector extends StatelessWidget {
@@ -312,10 +426,12 @@ String _monthLabel(int key, {required bool withYear}) {
 }
 
 /// 月数に応じて間引いたX軸ラベル
-SideTitles _bottomTitles(MonthlyStats stats) {
+/// [width] はグラフの横幅。ラベル1つあたり約36pxを確保できる数まで間引く
+SideTitles _bottomTitles(MonthlyStats stats, double width) {
   final n = stats.monthKeys.length;
   final withYear = _keyYear(stats.monthKeys.first) != _keyYear(stats.monthKeys.last);
-  final step = math.max(1, (n / 12).ceil());
+  final maxLabels = math.max(2, ((width - 40) / (withYear ? 40 : 34)).floor());
+  final step = math.max(1, (n / math.min(12, maxLabels)).ceil());
   return SideTitles(
     showTitles: true,
     reservedSize: 24,
@@ -369,6 +485,8 @@ class _MonthlyBarChart extends StatelessWidget {
     final rodWidth = n <= 12 ? 8.0 : n <= 24 ? 5.0 : n <= 48 ? 3.0 : 2.0;
     final maxY = [...stats.purchase, ...stats.sale].reduce(math.max).toDouble();
 
+    return LayoutBuilder(builder: (context, constraints) {
+    final width = constraints.maxWidth;
     return BarChart(
       BarChartData(
         maxY: maxY <= 0 ? 1 : maxY * 1.1,
@@ -379,7 +497,7 @@ class _MonthlyBarChart extends StatelessWidget {
           topTitles: _noTitles,
           rightTitles: _noTitles,
           leftTitles: AxisTitles(sideTitles: _leftTitles(visible)),
-          bottomTitles: AxisTitles(sideTitles: _bottomTitles(stats)),
+          bottomTitles: AxisTitles(sideTitles: _bottomTitles(stats, width)),
         ),
         barTouchData: BarTouchData(
           enabled: visible,
@@ -415,6 +533,7 @@ class _MonthlyBarChart extends StatelessWidget {
         )),
       ),
     );
+    });
   }
 }
 
@@ -434,6 +553,8 @@ class _CumulativeLineChart extends StatelessWidget {
     if (minY == maxY) maxY = minY + 1;
     final pad = (maxY - minY) * 0.1;
 
+    return LayoutBuilder(builder: (context, constraints) {
+    final width = constraints.maxWidth;
     return LineChart(
       LineChartData(
         minX: 0,
@@ -446,7 +567,7 @@ class _CumulativeLineChart extends StatelessWidget {
           topTitles: _noTitles,
           rightTitles: _noTitles,
           leftTitles: AxisTitles(sideTitles: _leftTitles(visible)),
-          bottomTitles: AxisTitles(sideTitles: _bottomTitles(stats)),
+          bottomTitles: AxisTitles(sideTitles: _bottomTitles(stats, width)),
         ),
         extraLinesData: ExtraLinesData(horizontalLines: [
           HorizontalLine(y: 0, color: Colors.grey.shade400, strokeWidth: 1),
@@ -480,6 +601,7 @@ class _CumulativeLineChart extends StatelessWidget {
         ],
       ),
     );
+    });
   }
 }
 

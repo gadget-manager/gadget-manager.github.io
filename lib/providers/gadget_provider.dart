@@ -50,8 +50,9 @@ class GadgetProvider extends ChangeNotifier {
   int get totalOwned =>
       _gadgets.where((g) => g.status == GadgetStatus.owned).length;
 
+  // 金額が不明・未入力のものは合計から除く
   int get totalPurchaseAmount =>
-      _gadgets.fold(0, (sum, g) => sum + g.purchasePrice);
+      _gadgets.fold(0, (sum, g) => sum + (g.purchasePrice ?? 0));
 
   int get totalProfit =>
       _gadgets.where((g) => g.profit != null).fold(0, (sum, g) => sum + g.profit!);
@@ -117,6 +118,14 @@ class GadgetProvider extends ChangeNotifier {
 
   // 現在のソート設定を任意のリストに適用する（購入予定・売却タブ等、
   // カテゴリフィルタを無視する画面でも同じソート順を反映できるように公開）。
+  /// 購入日順の比較。日付が不明・未入力のものは常に後ろ
+  static int _byDate(DateTime? a, DateTime? b, {required bool desc}) {
+    if (a == null && b == null) return 0;
+    if (a == null) return 1;
+    if (b == null) return -1;
+    return desc ? b.compareTo(a) : a.compareTo(b);
+  }
+
   List<Gadget> applySort(List<Gadget> list) {
     final sorted = List<Gadget>.from(list);
     if (_sortType == SortType.manual) return sorted;
@@ -125,9 +134,9 @@ class GadgetProvider extends ChangeNotifier {
         case SortType.manual:
           return 0;
         case SortType.newest:
-          return b.purchaseDate.compareTo(a.purchaseDate);
+          return _byDate(a.purchaseDate, b.purchaseDate, desc: true);
         case SortType.oldest:
-          return a.purchaseDate.compareTo(b.purchaseDate);
+          return _byDate(a.purchaseDate, b.purchaseDate, desc: false);
         case SortType.title:
           return a.name.compareTo(b.name);
         case SortType.model:

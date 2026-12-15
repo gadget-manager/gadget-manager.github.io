@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/gadget.dart';
+import '../models/gadget_groups.dart';
 import '../providers/auth_provider.dart';
 import '../providers/category_provider.dart';
 import '../providers/gadget_provider.dart';
@@ -28,32 +29,31 @@ class HomeScreen extends StatefulWidget {
 }
 
 /// 上部タブ（PC）・下部ナビ（スマホ）で共通のタブ。
-enum HomeTab { owned, plan, sale, settings }
+/// 並び順：今持ってるもの／欲しいもの／売る予定のもの／過去に持ってたもの／設定
+enum HomeTab { owned, plan, sale, past, settings }
 
 extension HomeTabExt on HomeTab {
-  String get label {
+  /// 一覧タブに対応するグループ（設定はnull）
+  GadgetGroup? get group {
     switch (this) {
-      case HomeTab.owned:    return '所有中';
-      case HomeTab.plan:     return '購入予定';
-      case HomeTab.sale:     return '売却予定';
-      case HomeTab.settings: return '設定';
+      case HomeTab.owned:    return GadgetGroup.owned;
+      case HomeTab.plan:     return GadgetGroup.wanted;
+      case HomeTab.sale:     return GadgetGroup.toSell;
+      case HomeTab.past:     return GadgetGroup.past;
+      case HomeTab.settings: return null;
     }
   }
 
-  String get emoji {
-    switch (this) {
-      case HomeTab.owned:    return '📦';
-      case HomeTab.plan:     return '🛍️';
-      case HomeTab.sale:     return '💰';
-      case HomeTab.settings: return '⚙️';
-    }
-  }
+  String get label => group?.label ?? '設定';
+
+  String get emoji => group?.emoji ?? '⚙️';
 
   Widget get body {
     switch (this) {
       case HomeTab.owned:    return const OwnedTabBody();
       case HomeTab.plan:     return const PlanTabBody();
       case HomeTab.sale:     return const SaleTabBody();
+      case HomeTab.past:     return const PastTabBody();
       case HomeTab.settings: return const SettingsTabBody();
     }
   }
@@ -163,6 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
       HomeTab.owned: ownedGadgets(gp).length,
       HomeTab.plan:  planGadgets(gp).length,
       HomeTab.sale:  saleGadgets(gp).length,
+      HomeTab.past:  pastGadgets(gp).length,
     };
     // 4タブを幅いっぱいに均等配置（スクロールなし）
     return SizedBox(
@@ -266,29 +267,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
 // ── タブごとの振り分け ────────────────────────────────────────────────────────
 
-// 購入した（所有中・売却予定以外の購入済み・カスタム）
-List<Gadget> ownedGadgets(GadgetProvider gp) => gp.gadgets.where((g) =>
-    g.status != GadgetStatus.wanted &&
-    g.status != GadgetStatus.planToBuy &&
-    g.status != GadgetStatus.cancelled &&
-    g.status != GadgetStatus.sold).toList();
+// 今持ってるもの（所有中・カスタム）。カテゴリの絞り込みが効く一覧から取る
+List<Gadget> ownedGadgets(GadgetProvider gp) =>
+    gp.gadgets.where((g) => groupOf(g) == GadgetGroup.owned).toList();
 
-List<Gadget> planGadgets(GadgetProvider gp) => gp.applySort(gp.unfiltered.where((g) =>
-    g.status == GadgetStatus.wanted ||
-    g.status == GadgetStatus.planToBuy ||
-    g.status == GadgetStatus.cancelled).toList());
+// 欲しいもの（欲しい・購入予定・購入見送り）
+List<Gadget> planGadgets(GadgetProvider gp) => gp.applySort(
+    gp.unfiltered.where((g) => groupOf(g) == GadgetGroup.wanted).toList());
 
-// 売却予定・売却済みを1つのリストに統合（unfiltered から取得 - カテゴリフィルタ無視）
-List<Gadget> saleGadgets(GadgetProvider gp) => gp.applySort(gp.unfiltered.where((g) =>
-    g.status == GadgetStatus.planToSell || g.status == GadgetStatus.sold).toList());
+// 売る予定のもの（売却予定）
+List<Gadget> saleGadgets(GadgetProvider gp) => gp.applySort(
+    gp.unfiltered.where((g) => groupOf(g) == GadgetGroup.toSell).toList());
+
+// 過去に持ってたもの（売却済み・過去に持ってた）
+List<Gadget> pastGadgets(GadgetProvider gp) => gp.applySort(
+    gp.unfiltered.where((g) => groupOf(g) == GadgetGroup.past).toList());
 
 // ── 一覧タブ共通の中身（サマリー・アクションバー・一覧）──────────────────────────
 
 
 class _GadgetTabBody extends StatelessWidget {
+  final GadgetGroup group;
   final List<Gadget> Function(GadgetProvider) select;
   final String emptyMessage;
-  const _GadgetTabBody({required this.select, required this.emptyMessage});
+  const _GadgetTabBody({required this.group, required this.select, required this.emptyMessage});
 
   @override
   Widget build(BuildContext context) {
@@ -300,7 +302,7 @@ class _GadgetTabBody extends StatelessWidget {
       builder: (context, viewMode, _) => ContentWidth(
           child: Column(
             children: [
-              const SummaryCard(),
+              SummaryCard(group: group),
               _ActionBar(gp: gp, currentMode: viewMode, onModeChanged: _setViewMode),
               Expanded(
                 child: gp.loading
@@ -320,21 +322,32 @@ class OwnedTabBody extends StatelessWidget {
   const OwnedTabBody({super.key});
   @override
   Widget build(BuildContext context) => const _GadgetTabBody(
-      select: ownedGadgets, emptyMessage: '購入済みのガジェットがありません');
+      group: GadgetGroup.owned,
+      select: ownedGadgets, emptyMessage: '今持ってるものはまだありません');
 }
 
 class PlanTabBody extends StatelessWidget {
   const PlanTabBody({super.key});
   @override
   Widget build(BuildContext context) => const _GadgetTabBody(
-      select: planGadgets, emptyMessage: '購入予定のガジェットはありません');
+      group: GadgetGroup.wanted,
+      select: planGadgets, emptyMessage: '欲しいものはまだありません');
 }
 
 class SaleTabBody extends StatelessWidget {
   const SaleTabBody({super.key});
   @override
   Widget build(BuildContext context) => const _GadgetTabBody(
-      select: saleGadgets, emptyMessage: '売却予定のガジェットはありません');
+      group: GadgetGroup.toSell,
+      select: saleGadgets, emptyMessage: '売る予定のものはありません');
+}
+
+class PastTabBody extends StatelessWidget {
+  const PastTabBody({super.key});
+  @override
+  Widget build(BuildContext context) => const _GadgetTabBody(
+      group: GadgetGroup.past,
+      select: pastGadgets, emptyMessage: '過去に持ってたものはまだありません');
 }
 
 // ─── 売却する商品を選ぶピッカー（売却タブFAB／アクションバー共通）───────────────
@@ -914,7 +927,8 @@ class _StatsTab extends StatelessWidget {
                             Text(g.name,
                                 style: const TextStyle(fontWeight: FontWeight.w700)),
                             Text(
-                                '${formatDate(g.saleInfo!.saleDate)} · ${g.saleInfo!.platform}',
+                                '${formatDateOrBlank(g.saleInfo!.saleDate, unknown: g.isUnknown(UnknownField.saleDate))}'
+                                ' · ${textOrBlank(g.saleInfo!.platform, unknown: g.isUnknown(UnknownField.salePlatform))}',
                                 style: const TextStyle(fontSize: 12, color: Colors.grey)),
                           ]),
                     ),

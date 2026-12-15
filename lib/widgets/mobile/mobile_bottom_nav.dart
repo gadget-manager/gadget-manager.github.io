@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../screens/home_screen.dart' show HomeTab, HomeTabExt;
 import '../../utils/app_theme.dart';
 
-/// スマホ用の下部ナビ。所有中／購入予定／（登録）／売却予定／設定。
+/// スマホ用の下部ナビ。今持ってるもの／欲しいもの／（登録）／売る予定のもの／過去に持ってたもの／設定。
 class MobileBottomNav extends StatelessWidget {
   final HomeTab current;
   final ValueChanged<HomeTab> onSelect;
@@ -21,12 +21,26 @@ class MobileBottomNav extends StatelessWidget {
     HomeTab.owned:    Icons.inventory_2_outlined,
     HomeTab.plan:     Icons.shopping_bag_outlined,
     HomeTab.sale:     Icons.sell_outlined,
+    HomeTab.past:     Icons.history_rounded,
     HomeTab.settings: Icons.settings_outlined,
   };
 
+  // 下部ナビは幅が狭いので、タブ名を2行に分けて表示する
+  static const _navLabels = {
+    HomeTab.owned:    '今持ってる\nもの',
+    HomeTab.plan:     '欲しい\nもの',
+    HomeTab.sale:     '売る予定\nのもの',
+    HomeTab.past:     '過去に\n持ってたもの',
+    HomeTab.settings: '設定',
+  };
+
+  // 登録ボタンを置く位置（左から何番目の枠か）と枠の数
+  static const _registerSlot = 2;
+  static const _slotCount = 6;
+
   Widget _item(HomeTab tab) => _NavItem(
         icon: _icons[tab]!,
-        label: tab.label,
+        label: _navLabels[tab]!,
         selected: current == tab,
         onTap: () => onSelect(tab),
       );
@@ -42,25 +56,31 @@ class MobileBottomNav extends StatelessWidget {
       padding: EdgeInsets.only(bottom: bottomInset),
       child: SizedBox(
         height: 64,
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.topCenter,
-          children: [
-            Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final slotWidth = constraints.maxWidth / _slotCount;
+            return Stack(
+              clipBehavior: Clip.none,
               children: [
-                _item(HomeTab.owned),
-                _item(HomeTab.plan),
-                // 中央：登録ボタンのラベル（実体の丸ボタンは上にPositionedで重ねて浮かせる）
-                const Expanded(child: _RegisterLabelSlot()),
-                _item(HomeTab.sale),
-                _item(HomeTab.settings),
+                Row(
+                  children: [
+                    _item(HomeTab.owned),
+                    _item(HomeTab.plan),
+                    // 登録ボタンのラベル（実体の丸ボタンは上にPositionedで重ねて浮かせる）
+                    const Expanded(child: _RegisterLabelSlot()),
+                    _item(HomeTab.sale),
+                    _item(HomeTab.past),
+                    _item(HomeTab.settings),
+                  ],
+                ),
+                Positioned(
+                  top: -12,
+                  left: slotWidth * (_registerSlot + 0.5) - 24,
+                  child: _RegisterButton(onTap: onRegister),
+                ),
               ],
-            ),
-            Positioned(
-              top: -12,
-              child: _RegisterButton(onTap: onRegister),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -95,7 +115,7 @@ class _NavItem extends StatelessWidget {
               children: [
                 Container(
                   width: 44,
-                  height: 30,
+                  height: 26,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: selected
@@ -106,14 +126,24 @@ class _NavItem extends StatelessWidget {
                   child: Icon(icon, size: 22, color: color),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: color,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                // ラベル欄は2行分の高さで固定し、1行・2行でアイコン位置を揃える
+                Container(
+                  height: 24,
+                  alignment: Alignment.topCenter,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.15,
+                        color: color,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -137,14 +167,18 @@ class _RegisterLabelSlot extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          SizedBox(height: 30),
+          SizedBox(height: 26),
           SizedBox(height: 2),
-          Text(
-            '登録',
-            style: TextStyle(
-              fontSize: 11,
-              color: AppColors.accent,
-              fontWeight: FontWeight.w700,
+          SizedBox(
+            height: 24,
+            child: Text(
+              '登録',
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.15,
+                color: AppColors.accent,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],

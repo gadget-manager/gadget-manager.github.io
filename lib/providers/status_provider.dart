@@ -26,6 +26,7 @@ class StatusItem {
       case 'wanted':     return GadgetStatus.wanted;
       case 'planToBuy':  return GadgetStatus.planToBuy;
       case 'cancelled':  return GadgetStatus.cancelled;
+      case 'pastOwned':  return GadgetStatus.pastOwned;
       default:           return null;
     }
   }
@@ -48,11 +49,13 @@ const _kDefaultStatuses = [
   StatusItem(id: 'owned',      emoji: '✅',  name: '所有中',      isBuiltIn: true),
   StatusItem(id: 'planToSell', emoji: '📦',  name: '売却予定',     isBuiltIn: true),
   StatusItem(id: 'sold',       emoji: '💰',  name: '売却済み',     isBuiltIn: true),
+  StatusItem(id: 'pastOwned',  emoji: '🗃️', name: '過去に持ってた', isBuiltIn: true),
 ];
 
 class StatusProvider extends ChangeNotifier {
   // 一覧・購入予定・売却タブの振り分けに必須のため削除不可のステータス。
-  static const _protectedIds = {'owned', 'planToBuy', 'planToSell', 'sold'};
+  // 追加した組み込みステータスは、保存済みの一覧に無ければ読み込み時に足される。
+  static const _protectedIds = {'owned', 'planToBuy', 'planToSell', 'sold', 'pastOwned'};
 
   List<StatusItem> _statuses = List.from(_kDefaultStatuses);
 
@@ -158,6 +161,7 @@ class StatusProvider extends ChangeNotifier {
       case GadgetStatus.wanted:     return 'wanted';
       case GadgetStatus.planToBuy:  return 'planToBuy';
       case GadgetStatus.cancelled:  return 'cancelled';
+      case GadgetStatus.pastOwned:  return 'pastOwned';
       case GadgetStatus.custom:     return '';
     }
   }

@@ -173,12 +173,15 @@ class GadgetGridCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 2),
-                  Text(gadget.purchaseShop,
+                  Text(textOrBlank(gadget.purchaseShop,
+                          unknown: gadget.isUnknown(UnknownField.purchaseShop)),
                       style: const TextStyle(fontSize: 10, color: Colors.grey),
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 5),
                   Text(
-                    amountVisible ? formatYen(gadget.purchasePrice) : '¥●●●●',
+                    formatYenOrBlank(gadget.purchasePrice,
+                        unknown: gadget.isUnknown(UnknownField.purchasePrice),
+                        masked: !amountVisible),
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary),
                   ),
                   if (profit != null && amountVisible) ...[
@@ -317,7 +320,9 @@ class GadgetCompactCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    amountVisible ? formatYen(gadget.purchasePrice) : '¥●●●●',
+                    formatYenOrBlank(gadget.purchasePrice,
+                        unknown: gadget.isUnknown(UnknownField.purchasePrice),
+                        masked: !amountVisible),
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary),
                   ),
                   const SizedBox(height: 3),
@@ -433,7 +438,8 @@ class _CardInfo extends StatelessWidget {
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.primary),
             maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 3),
-        Text('🛒 ${gadget.purchaseShop} · ${formatDate(gadget.purchaseDate)}',
+        Text('🛒 ${textOrBlank(gadget.purchaseShop, unknown: gadget.isUnknown(UnknownField.purchaseShop))}'
+            ' · ${formatDateOrBlank(gadget.purchaseDate, unknown: gadget.isUnknown(UnknownField.purchaseDate))}',
             style: const TextStyle(fontSize: 12, color: Colors.grey)),
         const SizedBox(height: 6),
         Wrap(spacing: 4, runSpacing: 4, children: [
@@ -445,7 +451,9 @@ class _CardInfo extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(amountVisible ? formatYen(gadget.purchasePrice) : '¥●●●●',
+            Text(formatYenOrBlank(gadget.purchasePrice,
+                    unknown: gadget.isUnknown(UnknownField.purchasePrice),
+                    masked: !amountVisible),
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primary)),
             if (profit != null && amountVisible)
               Text(formatProfit(profit),
@@ -511,6 +519,9 @@ class StatusBadge extends StatelessWidget {
         break;
       case GadgetStatus.cancelled:
         bg = const Color(0xFFf3f4f6); fg = Colors.black45; text = '購入見送り';
+        break;
+      case GadgetStatus.pastOwned:
+        bg = const Color(0xFFe5e7eb); fg = const Color(0xFF4b5563); text = '過去に持ってた';
         break;
       case GadgetStatus.custom:
         bg = const Color(0xFFF0F2F5); fg = Colors.black54; text = customLabel ?? 'カスタム';

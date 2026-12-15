@@ -211,6 +211,8 @@ void main() {
       final before = statusProvider.statuses.length;
       await tester.enterText(
           find.widgetWithText(TextField, 'ステータス名（例：修理中）'), '修理中');
+      await tester.ensureVisible(find.text('追加').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('追加').first);
       await tester.pumpAndSettle();
       expect(statusProvider.statuses.length, before + 1);

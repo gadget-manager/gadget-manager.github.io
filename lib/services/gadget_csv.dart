@@ -62,8 +62,8 @@ class CsvGadgetRow {
   final String? statusName;
   final List<String> tags;
   final int rating;  // 0〜5（空欄は0）
-  final int purchasePrice;
-  final DateTime? purchaseDate;  // 未入力ならnull
+  final int? purchasePrice;      // 未入力・不明ならnull
+  final DateTime? purchaseDate;  // 未入力・不明ならnull
   final String purchaseShop;
   final String? productUrl;
   final String? imageUrl;
@@ -74,6 +74,7 @@ class CsvGadgetRow {
   final String? wishReason;
   final String? purchaseTrigger;
   final String? memo;
+  final Set<String> unknownFields;  // 「不明」と書かれていた項目（UnknownField）
 
   CsvGadgetRow({
     required this.rowNumber,
@@ -84,7 +85,7 @@ class CsvGadgetRow {
     this.statusName,
     this.tags = const [],
     this.rating = 0,
-    this.purchasePrice = 0,
+    this.purchasePrice,
     this.purchaseDate,
     this.purchaseShop = '',
     this.productUrl,
@@ -96,9 +97,12 @@ class CsvGadgetRow {
     this.wishReason,
     this.purchaseTrigger,
     this.memo,
+    this.unknownFields = const {},
   });
 
-  bool get hasSale => salePrice != null || saleDate != null;
+  bool get hasSale =>
+      salePrice != null || saleDate != null ||
+      unknownFields.any(UnknownField.sale.contains);
 }
 
 class CsvRowError {
@@ -138,14 +142,19 @@ class GadgetCsv {
         CsvCol.status:          statusName(g),
         CsvCol.tags:            g.tags.join(','),
         CsvCol.rating:          '${g.rating}',
-        CsvCol.purchasePrice:   '${g.purchasePrice}',
-        CsvCol.purchaseDate:    formatIsoDate(g.purchaseDate),
-        CsvCol.purchaseShop:    g.purchaseShop,
+        // 不明は「不明」、未入力は空欄
+        CsvCol.purchasePrice:   g.isUnknown(UnknownField.purchasePrice)
+            ? '不明' : (g.purchasePrice?.toString() ?? ''),
+        CsvCol.purchaseDate:    g.isUnknown(UnknownField.purchaseDate)
+            ? '不明' : (g.purchaseDate == null ? '' : formatIsoDate(g.purchaseDate!)),
+        CsvCol.purchaseShop:    g.isUnknown(UnknownField.purchaseShop) ? '不明' : g.purchaseShop,
         CsvCol.productUrl:      g.productUrl ?? '',
         CsvCol.imageUrl:        firstUrlImage(g.imageUrls) ?? '',
-        CsvCol.salePlatform:    si?.platform ?? '',
-        CsvCol.salePrice:       si != null ? '${si.salePrice}' : '',
-        CsvCol.saleDate:        si != null ? formatIsoDate(si.saleDate) : '',
+        CsvCol.salePlatform:    g.isUnknown(UnknownField.salePlatform) ? '不明' : (si?.platform ?? ''),
+        CsvCol.salePrice:       g.isUnknown(UnknownField.salePrice)
+            ? '不明' : (si?.salePrice?.toString() ?? ''),
+        CsvCol.saleDate:        g.isUnknown(UnknownField.saleDate)
+            ? '不明' : (si?.saleDate == null ? '' : formatIsoDate(si!.saleDate!)),
         CsvCol.shippingFee:     si != null ? '${si.shippingFee}' : '',
         CsvCol.profit:          g.profit?.toString() ?? '',
         CsvCol.wishReason:      g.wishReason ?? '',
@@ -275,17 +284,27 @@ class GadgetCsv {
 
       final problems = <String>[];
 
-      int? amount(String col) {
+      // 「不明」と書かれた項目は値なし（null）＋不明として読む
+      final unknown = <String>{};
+      bool isUnknown(String col, String field) {
+        if (get(col) != '不明') return false;
+        unknown.add(field);
+        return true;
+      }
+
+      int? amount(String col, [String? field]) {
         final v = get(col);
         if (v == null) return null;
+        if (field != null && isUnknown(col, field)) return null;
         final n = parseAmount(v);
         if (n == null) problems.add('$colが数値として読めません（$v）');
         return n;
       }
 
-      DateTime? date(String col) {
+      DateTime? date(String col, String field) {
         final v = get(col);
         if (v == null) return null;
+        if (isUnknown(col, field)) return null;
         final d = parseDate(v);
         if (d == null) problems.add('$colが日付として読めません（$v）');
         return d;
@@ -299,10 +318,12 @@ class GadgetCsv {
         rating = parseRating(ratingText);
         if (rating == null) problems.add('評価は0〜5の数字で入力してください（$ratingText）');
       }
-      final purchasePrice = amount(CsvCol.purchasePrice);
-      final purchaseDate  = date(CsvCol.purchaseDate);
-      final salePrice     = amount(CsvCol.salePrice);
-      final saleDate      = date(CsvCol.saleDate);
+      final purchasePrice = amount(CsvCol.purchasePrice, UnknownField.purchasePrice);
+      final purchaseDate  = date(CsvCol.purchaseDate, UnknownField.purchaseDate);
+      final salePrice     = amount(CsvCol.salePrice, UnknownField.salePrice);
+      final saleDate      = date(CsvCol.saleDate, UnknownField.saleDate);
+      final shopUnknown     = isUnknown(CsvCol.purchaseShop, UnknownField.purchaseShop);
+      final platformUnknown = isUnknown(CsvCol.salePlatform, UnknownField.salePlatform);
       final shippingFee   = amount(CsvCol.shippingFee);
       if (salePrice != null && saleDate == null && get(CsvCol.saleDate) == null) {
         problems.add('売却価格があるのに売却日が空です');
@@ -322,18 +343,19 @@ class GadgetCsv {
         statusName:      get(CsvCol.status),
         tags:            parseTags(get(CsvCol.tags)),
         rating:          rating ?? 0,
-        purchasePrice:   purchasePrice ?? 0,
+        purchasePrice:   purchasePrice,
         purchaseDate:    purchaseDate,
-        purchaseShop:    get(CsvCol.purchaseShop) ?? '',
+        purchaseShop:    shopUnknown ? '' : (get(CsvCol.purchaseShop) ?? ''),
         productUrl:      get(CsvCol.productUrl),
         imageUrl:        get(CsvCol.imageUrl),
-        salePlatform:    get(CsvCol.salePlatform),
+        salePlatform:    platformUnknown ? null : get(CsvCol.salePlatform),
         salePrice:       salePrice,
         saleDate:        saleDate,
         shippingFee:     shippingFee,
         wishReason:      get(CsvCol.wishReason),
         purchaseTrigger: get(CsvCol.purchaseTrigger),
         memo:            get(CsvCol.memo),
+        unknownFields:   unknown,
       ));
     }
     return CsvReadResult(
@@ -422,6 +444,6 @@ class GadgetCsv {
       ));
 
   /// 重複判定キー（名前＋購入日）。
-  static String duplicateKey(String name, DateTime purchaseDate) =>
-      '${name.trim()}\u0000${formatIsoDate(purchaseDate)}';
+  static String duplicateKey(String name, DateTime? purchaseDate) =>
+      '${name.trim()}\u0000${purchaseDate == null ? '' : formatIsoDate(purchaseDate)}';
 }

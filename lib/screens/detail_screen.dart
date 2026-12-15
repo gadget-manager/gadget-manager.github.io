@@ -80,7 +80,9 @@ class _DetailScreenState extends State<DetailScreen> {
     final gp         = context.watch<GadgetProvider>();
     final sp         = context.watch<StatusProvider>();
     final visible    = gp.amountVisible;
-    final g          = widget.gadget;
+    // 編集・ステータス変更の保存後も最新の内容を表示する（Firestoreの更新を反映）
+    final g          = gp.unfiltered.where((x) => x.id == widget.gadget.id).firstOrNull
+                         ?? widget.gadget;
     final profit     = g.profit;
     final statusItem = sp.itemFor(g.status, g.customStatus);
     final category   = context.watch<CategoryProvider>().displayFor(g);
@@ -148,6 +150,8 @@ class _DetailScreenState extends State<DetailScreen> {
 
                   // ─── ステータスボタン（持ってる／欲しい／検討中）──────
                   _StatusQuickButtons(gadget: g),
+                  // 今持ってるもの ⇄ 過去に持ってたもの
+                  _PastMoveButton(gadget: g),
                   const SizedBox(height: 14),
 
                   // ─── Amazonで見る ────────────────────────────────
@@ -164,7 +168,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       _InfoBox('メーカー', g.manufacturer!),
                     if (g.modelNumber != null && g.modelNumber!.isNotEmpty)
                       _InfoBox('型番', g.modelNumber!),
-                    _InfoBox('価格', visible ? formatYen(g.purchasePrice) : '¥●●●●'),
+                    _InfoBox('価格', formatYenOrBlank(g.purchasePrice,
+                        unknown: g.isUnknown(UnknownField.purchasePrice), masked: !visible)),
                   ]),
 
                   // ─── カテゴリ ────────────────────────────────────
@@ -213,12 +218,15 @@ class _DetailScreenState extends State<DetailScreen> {
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFC2410C))),
                           const SizedBox(height: 10),
                           _InfoGrid(children: [
-                            _InfoBox('売却日', formatDate(g.saleInfo!.saleDate), bg: Colors.white),
+                            _InfoBox('売却日', formatDateOrBlank(g.saleInfo!.saleDate,
+                                unknown: g.isUnknown(UnknownField.saleDate)), bg: Colors.white),
                             _InfoBox('売却金額',
-                                visible ? formatYen(g.saleInfo!.salePrice) : '¥●●●●',
+                                formatYenOrBlank(g.saleInfo!.salePrice,
+                                    unknown: g.isUnknown(UnknownField.salePrice), masked: !visible),
                                 bg: Colors.white,
                                 valueColor: AppColors.profit),
-                            _InfoBox('売却先', g.saleInfo!.platform, bg: Colors.white),
+                            _InfoBox('売却先', textOrBlank(g.saleInfo!.platform,
+                                unknown: g.isUnknown(UnknownField.salePlatform)), bg: Colors.white),
                             _InfoBox('送料・手数料',
                                 visible ? formatYen(g.saleInfo!.shippingFee) : '¥●●●●',
                                 bg: Colors.white),
@@ -289,7 +297,7 @@ class _DetailScreenState extends State<DetailScreen> {
                               children: [
                                 const Text('購入 → 売却', style: TextStyle(fontSize: 10, color: Colors.grey)),
                                 Text(
-                                  '${formatYen(g.purchasePrice)} → ${formatYen(g.saleInfo!.salePrice)}',
+                                  '${formatYen(g.purchasePrice!)} → ${formatYen(g.saleInfo!.salePrice!)}',
                                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                                 ),
                               ],
@@ -317,8 +325,10 @@ class _DetailScreenState extends State<DetailScreen> {
                   // ─── 購入情報 ───────────────────────────────────
                   _SectionTitle('購入情報'),
                   _InfoGrid(children: [
-                    _InfoBox('購入場所', g.purchaseShop),
-                    _InfoBox('購入日', formatDate(g.purchaseDate)),
+                    _InfoBox('購入場所', textOrBlank(g.purchaseShop,
+                        unknown: g.isUnknown(UnknownField.purchaseShop))),
+                    _InfoBox('購入日', formatDateOrBlank(g.purchaseDate,
+                        unknown: g.isUnknown(UnknownField.purchaseDate))),
                   ]),
 
                   const SizedBox(height: 80),
@@ -636,6 +646,52 @@ class _StatusQuickButtons extends StatelessWidget {
   }
 }
 
+/// 今持ってるもの（売る予定も含む）→「過去に持ってたものに移動」、
+/// 過去に持ってた →「今持ってるものに戻す」
+class _PastMoveButton extends StatelessWidget {
+  final Gadget gadget;
+  const _PastMoveButton({required this.gadget});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = gadget.status;
+    final GadgetStatus to;
+    final String label;
+    final IconData icon;
+    if (s == GadgetStatus.owned || s == GadgetStatus.custom || s == GadgetStatus.planToSell) {
+      to = GadgetStatus.pastOwned; label = '過去に持ってたものに移動'; icon = Icons.archive_outlined;
+    } else if (s == GadgetStatus.pastOwned) {
+      to = GadgetStatus.owned; label = '今持ってるものに戻す'; icon = Icons.unarchive_outlined;
+    } else {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () async {
+            final uid = context.read<AuthProvider>().uid;
+            if (uid == null) return;
+            final messenger = ScaffoldMessenger.of(context);
+            await context.read<GadgetProvider>().updateGadget(
+                uid, gadget.copyWith(status: to, customStatus: null), []);
+            messenger.showSnackBar(SnackBar(content: Text(
+                to == GadgetStatus.pastOwned ? '過去に持ってたものに移動しました' : '今持ってるものに戻しました')));
+          },
+          style: OutlinedButton.styleFrom(
+            shape: const StadiumBorder(),
+            foregroundColor: const Color(0xFF4b5563),
+            side: BorderSide(color: Colors.grey.shade300),
+          ),
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+        ),
+      ),
+    );
+  }
+}
+
 class _Chip extends StatelessWidget {
   final String text;
   const _Chip(this.text);
@@ -695,6 +751,8 @@ class _StatusBadgeLarge extends StatelessWidget {
         bg = const Color(0xFFede9fe); fg = const Color(0xFF5b21b6); text = '購入予定';
       case GadgetStatus.cancelled:
         bg = const Color(0xFFf3f4f6); fg = Colors.black45; text = '購入見送り';
+      case GadgetStatus.pastOwned:
+        bg = const Color(0xFFe5e7eb); fg = const Color(0xFF4b5563); text = '過去に持ってた';
       case GadgetStatus.custom:
         bg = const Color(0xFFF0F2F5); fg = Colors.black54; text = customLabel ?? 'カスタム';
     }

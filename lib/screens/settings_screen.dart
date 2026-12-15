@@ -356,8 +356,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Divider(height: 1, color: Colors.grey.shade200),
               ListTile(
                 leading: const Text('📈', style: TextStyle(fontSize: 20)),
-                title: const Text('収支グラフ', style: TextStyle(fontSize: 14)),
-                subtitle: const Text('月別の購入額・売却額と累計収益',
+                title: const Text('内訳・収支グラフ', style: TextStyle(fontSize: 14)),
+                subtitle: const Text('タブごとの件数・金額、累計収益、月別グラフ',
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
                 trailing: const Icon(Icons.chevron_right, color: Colors.grey),
                 onTap: () => pushResponsive<void>(context, const StatsChartScreen()),
