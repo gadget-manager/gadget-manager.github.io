@@ -3,8 +3,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/gadget_provider.dart';
+import '../screens/stats_chart_screen.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/layout.dart';
+import '../utils/responsive_nav.dart';
 
 class SummaryCard extends StatelessWidget {
   const SummaryCard({super.key});
@@ -15,8 +18,13 @@ class SummaryCard extends StatelessWidget {
     final visible = gp.amountVisible;
     final profit = gp.totalProfit;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+    // タップで収支グラフへ（目のボタンは内側のGestureDetectorが優先される）
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+      onTap: () => pushResponsive<void>(context, const StatsChartScreen()),
+      child: Container(
+      margin: const EdgeInsets.fromLTRB(kHorizontalPadding, 12, kHorizontalPadding, 10),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -32,14 +40,20 @@ class SummaryCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'SUMMARY',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1,
-                ),
+              const Row(
+                children: [
+                  Text(
+                    'SUMMARY',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  SizedBox(width: 2),
+                  Icon(Icons.chevron_right, color: Colors.white70, size: 16),
+                ],
               ),
               GestureDetector(
                 onTap: gp.toggleAmountVisible,
@@ -98,6 +112,8 @@ class SummaryCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+      ),
       ),
     );
   }

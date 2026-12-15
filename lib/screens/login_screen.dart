@@ -3,6 +3,7 @@
 // ウェルカム（ログイン）画面。未ログイン時に表示する。
 
 import 'package:flutter/material.dart';
+import '../utils/layout.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../utils/app_theme.dart';
@@ -40,7 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Center(
           child: ConstrainedBox(
             // PCで横に広がりすぎないよう最大幅800pxで中央寄せ
-            constraints: const BoxConstraints(maxWidth: 800),
+            constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
             child: Padding(
               padding: const EdgeInsets.all(32),
               child: Column(

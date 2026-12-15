@@ -2,7 +2,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:provider/provider.dart';
 import '../models/gadget.dart';
+import '../providers/category_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 import 'gadget_image.dart';
@@ -376,7 +378,8 @@ class _EmojiBox extends StatelessWidget {
       color: AppColors.accent.withOpacity(0.08),
       borderRadius: BorderRadius.circular(radius),
     ),
-    child: Center(child: Text(gadget.category.emoji, style: TextStyle(fontSize: size != null ? size! * 0.42 : 32))),
+    child: Center(child: Text(context.watch<CategoryProvider>().displayFor(gadget).emoji,
+        style: TextStyle(fontSize: size != null ? size! * 0.42 : 32))),
   );
 }
 
@@ -410,7 +413,8 @@ class _GridPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 120, width: double.infinity,
     color: AppColors.accent.withOpacity(0.07),
-    child: Center(child: Text(gadget.category.emoji, style: const TextStyle(fontSize: 44))),
+    child: Center(child: Text(context.watch<CategoryProvider>().displayFor(gadget).emoji,
+        style: const TextStyle(fontSize: 44))),
   );
 }
 
@@ -433,7 +437,7 @@ class _CardInfo extends StatelessWidget {
             style: const TextStyle(fontSize: 12, color: Colors.grey)),
         const SizedBox(height: 6),
         Wrap(spacing: 4, runSpacing: 4, children: [
-          _CategoryTag(gadget.category),
+          _CategoryTag(gadget),
           StatusBadge(gadget.status, customLabel: gadget.customStatus),
           ...gadget.tags.take(2).map((t) => _Tag(t)),
         ]),
@@ -466,15 +470,18 @@ class _Tag extends StatelessWidget {
 }
 
 class _CategoryTag extends StatelessWidget {
-  final GadgetCategory category;
-  const _CategoryTag(this.category);
+  final Gadget gadget;
+  const _CategoryTag(this.gadget);
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final c = context.watch<CategoryProvider>().displayFor(gadget);
+    return Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     decoration: BoxDecoration(color: const Color(0xFFF0F2F5), borderRadius: BorderRadius.circular(10)),
-    child: Text('${category.emoji} ${category.label}',
+    child: Text('${c.emoji} ${c.name}',
         style: const TextStyle(fontSize: 10, color: Colors.black54)),
   );
+  }
 }
 
 class StatusBadge extends StatelessWidget {

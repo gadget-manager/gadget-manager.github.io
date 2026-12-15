@@ -124,6 +124,19 @@ class CategoryProvider extends ChangeNotifier {
     await _save();
   }
 
+  /// 表示用の絵文字と名前。カスタムカテゴリは設定した名前・アイコンを使い、
+  /// 見つからない場合（この端末に設定がない等）は列挙型の既定値で表示する。
+  ({String emoji, String name}) displayOf(GadgetCategory category, String? customCategoryId) {
+    final item = itemFor(category, customCategoryId);
+    return (
+      emoji: (item?.emoji.isNotEmpty ?? false) ? item!.emoji : category.emoji,
+      name:  (item?.name.isNotEmpty ?? false) ? item!.name : category.label,
+    );
+  }
+
+  ({String emoji, String name}) displayFor(Gadget g) =>
+      displayOf(g.category, g.customCategory);
+
   /// GadgetのcategoryとcustomCategoryからCategoryItemを取得
   CategoryItem? itemFor(GadgetCategory category, String? customCategoryId) {
     if (category == GadgetCategory.custom) {

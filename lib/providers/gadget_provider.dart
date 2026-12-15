@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/gadget.dart';
@@ -218,8 +219,9 @@ class GadgetProvider extends ChangeNotifier {
   }
 
   Future<void> deleteGadget(String uid, Gadget gadget) async {
-    // 画像はFirestoreドキュメントにBase64で埋め込まれているため、
-    // ドキュメント削除だけで画像も一緒に削除される（Storageのクリーンアップ不要）。
+    // 新しい画像はFirestoreドキュメントにBase64で埋め込まれているため、ドキュメント削除で消える。
+    // 以前の版でFirebase Storageに上げた画像（URL）は個別に削除する。
+    await _deleteStorageImages(gadget.imageUrls);
     await _db
         .collection('users').doc(uid)
         .collection('gadgets')
@@ -237,6 +239,24 @@ class GadgetProvider extends ChangeNotifier {
         .collection('gadgets')
         .doc(gadget.id)
         .update(updated.toMap());
+  }
+
+  /// Firebase StorageのURLの画像を削除する（失敗してもガジェットの削除は続ける）。
+  Future<void> _deleteStorageImages(List<String> urls) async {
+    final storageUrls = urls.where((u) =>
+        u.startsWith('gs://') ||
+        (u.startsWith('https://') &&
+            (u.contains('firebasestorage.googleapis.com') ||
+                u.contains('.firebasestorage.app'))));
+    for (final url in storageUrls) {
+      try {
+        await FirebaseStorage.instance.refFromURL(url).delete()
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        // 既に無い・権限がない等。ドキュメント削除は止めない。
+        debugPrint('storage delete failed: $url $e');
+      }
+    }
   }
 
   // ── 画像エンコード（Base64。Firebase Storageは使用しない）──────

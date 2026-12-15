@@ -1,10 +1,11 @@
 // lib/screens/add_edit_screen.dart
 
 import 'dart:async';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:super_clipboard/super_clipboard.dart';
 import '../models/gadget.dart';
 import '../providers/auth_provider.dart';
 import '../providers/category_provider.dart';
@@ -13,8 +14,11 @@ import '../providers/sale_platform_provider.dart';
 import '../providers/status_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/breakpoint.dart';
+import '../utils/clipboard_image.dart';
+import '../utils/paste_probe.dart';
 import '../utils/responsive_nav.dart';
 import '../utils/formatters.dart';
+import '../utils/layout.dart';
 import '../widgets/gadget_image.dart';
 import '../widgets/manage_bodies.dart';
 import '../widgets/star_rating.dart';
@@ -108,6 +112,9 @@ class _AddEditScreenState extends State<AddEditScreen>
   @override
   void initState() {
     super.initState();
+    // Web: 画面が開いている間、Ctrl+V / Cmd+V の貼り付けを受け取る
+    installPasteProbe();
+    ClipboardEvents.instance?.registerPasteEventListener(_onPasteEvent);
     final initialStatus = widget.gadget?.status ?? GadgetStatus.owned;
     final isWishStatus = initialStatus == GadgetStatus.wanted ||
         initialStatus == GadgetStatus.planToBuy;
@@ -151,6 +158,7 @@ class _AddEditScreenState extends State<AddEditScreen>
 
   @override
   void dispose() {
+    ClipboardEvents.instance?.unregisterPasteEventListener(_onPasteEvent);
     _tabCtrl.dispose();
     for (final c in [
       _nameCtrl, _manufacturerCtrl, _modelNumberCtrl,
@@ -184,12 +192,16 @@ class _AddEditScreenState extends State<AddEditScreen>
   }
 
   // ── 画像選択 ─────────────────────────────────
+  bool get _imagesFull => _existingImageUrls.length + _newImageFiles.length >= 5;
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _pickImage({ImageSource source = ImageSource.gallery}) async {
-    final total = _existingImageUrls.length + _newImageFiles.length;
-    if (total >= 5) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('写真は最大5枚まで追加できます')),
-      );
+    if (_imagesFull) {
+      _showSnack('写真は最大5枚まで追加できます');
       return;
     }
     final picker = ImagePicker();
@@ -198,6 +210,63 @@ class _AddEditScreenState extends State<AddEditScreen>
       final bytes = await picked.readAsBytes();
       setState(() => _newImageFiles.add(bytes));
     }
+  }
+
+  // ── クリップボードから貼り付け ─────────────────
+  /// 文字入力欄にフォーカスがあるか
+  bool get _textFieldFocused =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorStateOfType<EditableTextState>() !=
+      null;
+
+  /// Web の paste イベント（Ctrl+V / Cmd+V）
+  void _onPasteEvent(ClipboardReadEvent event) {
+    if (!mounted) return;
+    // 文字入力欄での貼り付けで画像が含まれていなければ、普通の文字の貼り付けに任せる
+    if (_textFieldFocused && !lastPasteHasImage) return;
+    // getClipboardReader() は同期的にブラウザ既定の貼り付けを止める
+    final readerFuture = event.getClipboardReader();
+    _pasteFrom(() async => readImageFromReader(await readerFuture));
+  }
+
+  /// 「📋 貼り付け」ボタン
+  Future<void> _pasteFromButton() async {
+    if (SystemClipboard.instance == null) {
+      _showSnack('この環境ではクリップボードを読めません');
+      return;
+    }
+    await _pasteFrom(readClipboardImage);
+  }
+
+  Future<void> _pasteFrom(Future<Uint8List?> Function() read) async {
+    if (_imagesFull) {
+      _showSnack('写真は最大5枚まで追加できます');
+      return;
+    }
+    Uint8List? raw;
+    try {
+      raw = await read();
+    } catch (e) {
+      debugPrint('clipboard read failed: $e');
+      _showSnack('クリップボードを読み取れませんでした');
+      return;
+    }
+    if (raw == null) {
+      _showSnack('クリップボードに画像がありません');
+      return;
+    }
+    final compressed = compressPastedImage(raw);
+    if (compressed == null) {
+      _showSnack('この画像は読み込めませんでした');
+      return;
+    }
+    if (!mounted) return;
+    if (_imagesFull) {
+      _showSnack('写真は最大5枚まで追加できます');
+      return;
+    }
+    setState(() => _newImageFiles.add(compressed));
+    _showSnack('写真を追加しました');
   }
 
   // ── 保存 ─────────────────────────────────────
@@ -298,9 +367,11 @@ class _AddEditScreenState extends State<AddEditScreen>
       ),
       body: _buildBody(gp, platforms),
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: _buildBottomBar(gp),
+        child: ContentWidth(
+          child: Padding(
+            padding: const EdgeInsets.all(kHorizontalPadding),
+            child: _buildBottomBar(gp),
+          ),
         ),
       ),
     );
@@ -462,8 +533,11 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
     final statuses   = context.watch<StatusProvider>().statuses;
     final categories = context.watch<CategoryProvider>().categories;
 
+    // スクロール領域は全幅のまま、中身だけ共通の最大幅に収める
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      child: ContentWidth(
+      child: Padding(
+      padding: const EdgeInsets.all(kHorizontalPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -477,6 +551,7 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
                 newFiles: s._newImageFiles,
                 onAddGallery: () => s._pickImage(source: ImageSource.gallery),
                 onAddCamera: () => s._pickImage(source: ImageSource.camera),
+                onPaste: s._pasteFromButton,
                 onRemoveExisting: (i) => setState(() => s._existingImageUrls.removeAt(i)),
                 onRemoveNew: (i) => setState(() => s._newImageFiles.removeAt(i)),
               ),
@@ -634,6 +709,8 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
           const SizedBox(height: 80),
         ],
       ),
+      ),
+      ),
     );
   }
 
@@ -692,8 +769,11 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
   Widget build(BuildContext context) {
     final hasData = _salePrice > 0 && _purchasePrice > 0;
 
+    // スクロール領域は全幅のまま、中身だけ共通の最大幅に収める
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      child: ContentWidth(
+      child: Padding(
+      padding: const EdgeInsets.all(kHorizontalPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -707,7 +787,9 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Row(children: [
-                Text(s._category.emoji, style: const TextStyle(fontSize: 24)),
+                Text(context.watch<CategoryProvider>()
+                        .displayOf(s._category, s._customCategoryId).emoji,
+                    style: const TextStyle(fontSize: 24)),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(s._nameCtrl.text,
@@ -857,6 +939,8 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
           const SizedBox(height: 80),
         ],
       ),
+      ),
+      ),
     );
   }
 }
@@ -997,6 +1081,7 @@ class _ImagePicker extends StatelessWidget {
   final List<Uint8List> newFiles;
   final VoidCallback onAddGallery;
   final VoidCallback onAddCamera;
+  final VoidCallback onPaste;
   final ValueChanged<int> onRemoveExisting;
   final ValueChanged<int> onRemoveNew;
 
@@ -1005,6 +1090,7 @@ class _ImagePicker extends StatelessWidget {
     required this.newFiles,
     required this.onAddGallery,
     required this.onAddCamera,
+    required this.onPaste,
     required this.onRemoveExisting,
     required this.onRemoveNew,
   });
@@ -1012,7 +1098,18 @@ class _ImagePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = existingUrls.length + newFiles.length;
-    return Row(
+    final isMac = defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    // キーボード貼り付けの案内はWebとデスクトップのみ
+    final showHint = kIsWeb ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.linux;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+    Wrap(
+      runSpacing: 8,
       children: [
         ...existingUrls.asMap().entries.map((e) => _Thumb(
           child: GadgetImage(data: e.value, fit: BoxFit.cover),
@@ -1052,6 +1149,39 @@ class _ImagePicker extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        if (total < 5)
+          Tooltip(
+            message: 'クリップボードの画像を貼り付け',
+            child: GestureDetector(
+              onTap: onPaste,
+              child: Container(
+                width: 64, height: 64,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade300, width: 2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('📋', style: TextStyle(fontSize: 18)),
+                    SizedBox(height: 2),
+                    Text('貼り付け', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+        if (showHint && total < 5)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '画像をコピーして ${isMac ? 'Cmd' : 'Ctrl'}+V でも追加できます',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            ),
           ),
       ],
     );

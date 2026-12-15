@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/gadget.dart';
 import '../providers/auth_provider.dart';
+import '../providers/category_provider.dart';
 import '../providers/gadget_provider.dart';
 import '../providers/status_provider.dart';
 import '../services/url_fetch_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/layout.dart';
 import '../widgets/gadget_image.dart';
 import '../widgets/star_rating.dart';
 import 'add_edit_screen.dart';
@@ -24,6 +26,54 @@ class DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<DetailScreen> {
   int _imgIndex = 0;
+  bool _deleting = false;
+
+  /// 確認ダイアログ → 削除 → 詳細を閉じて一覧へ戻り「削除しました」
+  Future<void> _confirmDelete(Gadget g) async {
+    if (_deleting) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('このガジェットを削除しますか？'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(g.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 8),
+            const Text('この操作は取り消せません', style: TextStyle(color: Colors.black54)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('キャンセル'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('削除', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    final uid = context.read<AuthProvider>().uid;
+    if (uid == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    setState(() => _deleting = true);
+    try {
+      await context.read<GadgetProvider>().deleteGadget(uid, g);
+    } catch (e) {
+      if (mounted) setState(() => _deleting = false);
+      messenger.showSnackBar(SnackBar(content: Text('削除に失敗しました: $e')));
+      return;
+    }
+    navigator.pop();
+    messenger.showSnackBar(const SnackBar(content: Text('削除しました')));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +83,7 @@ class _DetailScreenState extends State<DetailScreen> {
     final g          = widget.gadget;
     final profit     = g.profit;
     final statusItem = sp.itemFor(g.status, g.customStatus);
+    final category   = context.watch<CategoryProvider>().displayFor(g);
 
     return Scaffold(
       body: CustomScrollView(
@@ -45,22 +96,29 @@ class _DetailScreenState extends State<DetailScreen> {
             flexibleSpace: FlexibleSpaceBar(
               background: _ImageSlider(
                 urls: g.imageUrls,
-                emoji: g.category.emoji,
+                emoji: category.emoji,
                 currentIndex: _imgIndex,
                 onChanged: (i) => setState(() => _imgIndex = i),
               ),
             ),
             actions: [
               IconButton(
+                tooltip: '編集',
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: () => openGadgetForm(context, gadget: g),
+              ),
+              IconButton(
+                tooltip: '削除',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _confirmDelete(g),
               ),
             ],
           ),
 
           SliverToBoxAdapter(
+            child: ContentWidth(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(kHorizontalPadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -120,9 +178,9 @@ class _DetailScreenState extends State<DetailScreen> {
                     ),
                     child: Row(
                       children: [
-                        Text(g.category.emoji, style: const TextStyle(fontSize: 20)),
+                        Text(category.emoji, style: const TextStyle(fontSize: 20)),
                         const SizedBox(width: 8),
-                        Text(g.category.label,
+                        Text(category.name,
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary)),
                       ],
                     ),
@@ -267,31 +325,24 @@ class _DetailScreenState extends State<DetailScreen> {
                 ],
               ),
             ),
+            ),
           ),
         ],
       ),
-      // 編集・売却ボタン（所有中・売却予定・カスタムの場合のみ売却ボタンを表示）
+      // 下部ボタン：左「閉じる」・右「編集」を半分ずつ。
+      // 所有中・売却予定・カスタムの場合は、その上に「売却を記録」を表示。
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    onPressed: () => openGadgetForm(context, gadget: g),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('編集'),
-                  ),
-                ),
-              ),
-              if (g.status == GadgetStatus.owned ||
-                  g.status == GadgetStatus.planToSell ||
-                  g.status == GadgetStatus.custom) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: SizedBox(
+        child: ContentWidth(
+          child: Padding(
+            padding: const EdgeInsets.all(kHorizontalPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (g.status == GadgetStatus.owned ||
+                    g.status == GadgetStatus.planToSell ||
+                    g.status == GadgetStatus.custom) ...[
+                  SizedBox(
+                    width: double.infinity,
                     height: 50,
                     child: ElevatedButton.icon(
                       onPressed: () =>
@@ -300,9 +351,43 @@ class _DetailScreenState extends State<DetailScreen> {
                       label: const Text('売却を記録'),
                     ),
                   ),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 50,
+                        // 左上の←と同じく、この画面を閉じて一覧に戻る
+                        child: FilledButton.icon(
+                          onPressed: () => Navigator.maybePop(context),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            // 編集ボタン（OutlinedButton）と同じ角丸
+                            shape: const StadiumBorder(),
+                          ),
+                          icon: const Icon(Icons.close),
+                          label: const Text('閉じる'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 50,
+                        child: OutlinedButton.icon(
+                          onPressed: () => openGadgetForm(context, gadget: g),
+                          style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('編集'),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -327,24 +412,23 @@ class _ImageSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 画像は横幅いっぱい・比率を保って切り抜き（cover）。画像がないときだけグレーのプレースホルダー。
     final Widget content = urls.isEmpty
-        ? Container(
-            color: const Color(0xFFE8EEFF),
-            child: Center(child: Text(emoji, style: const TextStyle(fontSize: 72))),
-          )
+        ? _placeholder(Text(emoji, style: const TextStyle(fontSize: 56)))
         : Stack(
+            fit: StackFit.expand,
             children: [
-              Container(
-                color: const Color(0xFFE8EEFF),
-                child: PageView.builder(
-                  itemCount: urls.length,
-                  onPageChanged: onChanged,
-                  itemBuilder: (_, i) => GadgetImage(
-                    data: urls[i],
-                    fit: BoxFit.contain,
-                    placeholder: (_) => const Center(child: CircularProgressIndicator()),
-                    errorWidget: (_, __) => const Center(child: Icon(Icons.broken_image)),
-                  ),
+              PageView.builder(
+                itemCount: urls.length,
+                onPageChanged: onChanged,
+                itemBuilder: (_, i) => GadgetImage(
+                  data: urls[i],
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  placeholder: (_) => _placeholder(const SizedBox.shrink()),
+                  errorWidget: (_, __) =>
+                      _placeholder(Icon(Icons.broken_image_outlined, size: 40, color: Colors.grey.shade500)),
                 ),
               ),
               if (urls.length > 1)
@@ -362,8 +446,9 @@ class _ImageSlider extends StatelessWidget {
                         width: i == currentIndex ? 16 : 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: i == currentIndex ? AppColors.accent : Colors.white60,
+                          color: i == currentIndex ? AppColors.accent : Colors.white70,
                           borderRadius: BorderRadius.circular(3),
+                          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)],
                         ),
                       ),
                     ),
@@ -380,6 +465,13 @@ class _ImageSlider extends StatelessWidget {
       ],
     );
   }
+
+  Widget _placeholder(Widget child) => Container(
+        width: double.infinity,
+        color: Colors.grey.shade200,
+        alignment: Alignment.center,
+        child: child,
+      );
 }
 
 class _SectionTitle extends StatelessWidget {

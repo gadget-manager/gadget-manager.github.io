@@ -5,10 +5,12 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/gadget.dart';
 import '../providers/auth_provider.dart';
+import '../providers/category_provider.dart';
 import '../providers/gadget_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/breakpoint.dart';
 import '../utils/formatters.dart';
+import '../utils/layout.dart';
 import '../utils/responsive_nav.dart';
 import '../widgets/gadget_card.dart';
 import '../widgets/summary_card.dart';
@@ -115,10 +117,10 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: kSettingsMaxWidth),
+          constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
           child: Padding(
-            // 設定画面のカード列（ListView padding 16）と左右端を揃える
-            padding: const EdgeInsets.symmetric(horizontal: kContentHPadding),
+            // コンテンツ列（SUMMARY・ボタン列・カード）と左右端を揃える
+            padding: const EdgeInsets.symmetric(horizontal: kHorizontalPadding),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [_buildHeader(), _buildNavTabs(gp)],
@@ -164,6 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
     // 4タブを幅いっぱいに均等配置（スクロールなし）
     return SizedBox(
+      key: const ValueKey('homeTabs'),
       height: 48,
       child: Row(
         children: HomeTab.values.map((t) {
@@ -281,11 +284,6 @@ List<Gadget> saleGadgets(GadgetProvider gp) => gp.applySort(gp.unfiltered.where(
 
 // ── 一覧タブ共通の中身（サマリー・アクションバー・一覧）──────────────────────────
 
-// サマリーボックスの最大幅（PCで横に伸びすぎないように）
-const double kSummaryMaxWidth = 720;
-
-// 一覧タブ・ヘッダーの左右パディング（設定画面の ListView padding と同値）
-const double kContentHPadding = 16;
 
 class _GadgetTabBody extends StatelessWidget {
   final List<Gadget> Function(GadgetProvider) select;
@@ -298,11 +296,8 @@ class _GadgetTabBody extends StatelessWidget {
     final list = select(gp);
     return ValueListenableBuilder<ViewMode>(
       valueListenable: viewModeNotifier,
-      // 設定画面と同じ最大幅で中央寄せ（それ未満の幅では全幅）
-      builder: (context, viewMode, _) => Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: kSettingsMaxWidth),
+      // 共通の最大幅で中央寄せ（それ未満の幅では全幅）
+      builder: (context, viewMode, _) => ContentWidth(
           child: Column(
             children: [
               const SummaryCard(),
@@ -316,7 +311,6 @@ class _GadgetTabBody extends StatelessWidget {
               ),
             ],
           ),
-        ),
       ),
     );
   }
@@ -391,7 +385,7 @@ void showSellPickerDialog(BuildContext context, GadgetProvider gp,
                 items: sellableList.map((g) => DropdownMenuItem(
                   value: g,
                   child: Text(
-                    '${g.category.emoji} ${g.name}',
+                    '${context.read<CategoryProvider>().displayFor(g).emoji} ${g.name}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -440,10 +434,11 @@ class _ActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 白い帯は使わず、SUMMARY・カードと同じ左右余白に収める（左寄せ・コンテンツ幅いっぱい）
     return Container(
+      key: const ValueKey('actionBar'),
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(kContentHPadding, 6, kContentHPadding, 6),
-      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(kHorizontalPadding, 2, kHorizontalPadding, 2),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -628,7 +623,7 @@ class _GadgetListView extends StatelessWidget {
     final mobile = isMobileLayout(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        const hPad = 16.0, spacing = 10.0;
+        const hPad = kHorizontalPadding, spacing = 10.0;
         final usable = constraints.maxWidth - hPad * 2;
         // スマホは従来どおり1列。PCは最大幅から列数を決める。
         final cols = mobile
@@ -848,12 +843,7 @@ class StatsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('📊 収支')),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: kSummaryMaxWidth),
-        child: const _StatsTab(),
-      ),
-    ),
+    body: const ContentWidth(child: _StatsTab()),
   );
 }
 
@@ -869,7 +859,7 @@ class _StatsTab extends StatelessWidget {
     final totalProfit = gp.totalProfit;
 
     return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(kHorizontalPadding),
         children: [
           _StatCard(
               label: '総購入額',
@@ -914,7 +904,8 @@ class _StatsTab extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Text(g.category.emoji, style: const TextStyle(fontSize: 28)),
+                    Text(context.watch<CategoryProvider>().displayFor(g).emoji,
+                        style: const TextStyle(fontSize: 28)),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

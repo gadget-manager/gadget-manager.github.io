@@ -24,8 +24,9 @@ import '../utils/responsive_nav.dart';
 import '../widgets/manage_bodies.dart';
 import 'csv_import_screen.dart';
 import 'home_screen.dart' show StatsScreen;
+import 'stats_chart_screen.dart';
+import '../utils/layout.dart';
 
-const double kSettingsMaxWidth = 800;
 
 // ── アプリ情報・リンク（プライバシーポリシー・利用規約は仮のURL）──
 const kAppName = 'ガジェット記録';
@@ -263,7 +264,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final auth = context.watch<AuthProvider>();
 
     final body = ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(kHorizontalPadding),
       children: [
         // ===== アカウント =====
         _Section(
@@ -354,6 +355,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Divider(height: 1, color: Colors.grey.shade200),
               ListTile(
+                leading: const Text('📈', style: TextStyle(fontSize: 20)),
+                title: const Text('収支グラフ', style: TextStyle(fontSize: 14)),
+                subtitle: const Text('月別の購入額・売却額と累計収益',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                onTap: () => pushResponsive<void>(context, const StatsChartScreen()),
+              ),
+              Divider(height: 1, color: Colors.grey.shade200),
+              ListTile(
                 leading: const Text('📊', style: TextStyle(fontSize: 20)),
                 title: const Text('収支を見る', style: TextStyle(fontSize: 14)),
                 subtitle: const Text('総購入額・売却総額・累計損益',
@@ -414,13 +424,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
     );
 
-    final constrained = Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: kSettingsMaxWidth),
-        child: body,
-      ),
-    );
+    final constrained = ContentWidth(child: body);
     if (widget.embedded) return constrained;
     return Scaffold(
       appBar: AppBar(title: const Text('⚙️ 設定')),

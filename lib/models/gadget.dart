@@ -100,10 +100,11 @@ class SaleInfo {
     'saleMemo':    saleMemo,
   };
 
-  factory SaleInfo.fromMap(Map<String, dynamic> map) => SaleInfo(
+  /// [fallbackDate]: 売却日が保存されていない古いデータ用の代用日（更新日など）。
+  factory SaleInfo.fromMap(Map<String, dynamic> map, {DateTime? fallbackDate}) => SaleInfo(
     platform:    map['platform'] ?? '',
     salePrice:   map['salePrice'] ?? 0,
-    saleDate:    (map['saleDate'] as Timestamp).toDate(),
+    saleDate:    (map['saleDate'] as Timestamp?)?.toDate() ?? fallbackDate ?? DateTime.now(),
     shippingFee: map['shippingFee'] ?? 0,
     saleUrl:     map['saleUrl'],
     saleMemo:    map['saleMemo'],
@@ -131,6 +132,7 @@ class Gadget {
   final String? purchaseTrigger;      // 購入のきっかけ
   final SaleInfo? saleInfo;
   final DateTime createdAt;
+  final DateTime? updatedAt;          // 最終更新日（追加前のデータはnull）
 
   Gadget({
     this.id,
@@ -153,6 +155,7 @@ class Gadget {
     this.purchaseTrigger,
     this.saleInfo,
     DateTime? createdAt,
+    this.updatedAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
   int? get profit {
@@ -180,6 +183,7 @@ class Gadget {
     'purchaseTrigger': purchaseTrigger,
     'saleInfo':        saleInfo?.toMap(),
     'createdAt':       Timestamp.fromDate(createdAt),
+    'updatedAt':       Timestamp.now(),
   };
 
   factory Gadget.fromDoc(DocumentSnapshot doc) {
@@ -192,6 +196,8 @@ class Gadget {
     final category = catIdx < GadgetCategory.values.length
         ? GadgetCategory.values[catIdx]
         : GadgetCategory.other;
+    final createdAt = (d['createdAt'] as Timestamp).toDate();
+    final updatedAt = (d['updatedAt'] as Timestamp?)?.toDate();
     return Gadget(
       id:              doc.id,
       name:            d['name'] ?? '',
@@ -213,9 +219,11 @@ class Gadget {
       wishReason:      d['wishReason'],
       purchaseTrigger: d['purchaseTrigger'],
       saleInfo:        d['saleInfo'] != null
-                         ? SaleInfo.fromMap(d['saleInfo'])
+                         ? SaleInfo.fromMap(d['saleInfo'],
+                             fallbackDate: updatedAt ?? createdAt)
                          : null,
-      createdAt:       (d['createdAt'] as Timestamp).toDate(),
+      createdAt:       createdAt,
+      updatedAt:       updatedAt,
     );
   }
 
@@ -260,5 +268,6 @@ class Gadget {
     purchaseTrigger: purchaseTrigger ?? this.purchaseTrigger,
     saleInfo:        saleInfo ?? this.saleInfo,
     createdAt:       createdAt,
+    updatedAt:       updatedAt,
   );
 }

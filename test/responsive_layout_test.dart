@@ -23,6 +23,7 @@ import 'package:gadget_manager/screens/detail_screen.dart';
 import 'package:gadget_manager/screens/home_screen.dart';
 import 'package:gadget_manager/screens/settings_screen.dart';
 import 'package:gadget_manager/utils/app_theme.dart';
+import 'package:gadget_manager/utils/layout.dart';
 import 'package:gadget_manager/widgets/gadget_card.dart';
 import 'package:gadget_manager/widgets/star_rating.dart';
 import 'package:gadget_manager/widgets/summary_card.dart';
@@ -149,7 +150,7 @@ void main() {
         if (!isMobile) {
           // サマリーボックスは最大幅を超えない
           for (final e in find.byType(SummaryCard, skipOffstage: false).evaluate()) {
-            expect(e.size!.width, lessThanOrEqualTo(kSummaryMaxWidth));
+            expect(e.size!.width, lessThanOrEqualTo(kContentMaxWidth));
           }
         }
 

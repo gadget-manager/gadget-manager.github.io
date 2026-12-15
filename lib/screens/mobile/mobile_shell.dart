@@ -6,6 +6,7 @@ import '../../models/gadget.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/gadget_provider.dart';
 import '../../utils/app_theme.dart';
+import '../../utils/layout.dart';
 import '../../widgets/mobile/mobile_bottom_nav.dart';
 import '../../widgets/mobile/register_sheet.dart';
 import '../add_edit_screen.dart';
@@ -102,7 +103,7 @@ class _MobileTabPage extends StatelessWidget {
             color: Colors.white,
             padding: EdgeInsets.only(
               top: MediaQuery.of(context).padding.top,
-              left: 16, right: 8,
+              left: kHorizontalPadding, right: 8,
             ),
             child: SizedBox(
               height: 56,
