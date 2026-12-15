@@ -46,7 +46,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.primary,
+      backgroundColor: AppColors.navy,
       body: Center(
         child: FadeTransition(
           opacity: _fade,
@@ -61,7 +61,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     color: Colors.white.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(28),
                   ),
-                  child: const Center(child: Text('📦', style: TextStyle(fontSize: 50))),
+                  child: const Center(child: Text('📱', style: TextStyle(fontSize: 50))),
                 ),
                 const SizedBox(height: 20),
                 const Text('ガジェット記録',

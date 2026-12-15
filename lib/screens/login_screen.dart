@@ -36,7 +36,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.primary,
+      backgroundColor: AppColors.navy,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -57,7 +57,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(28),
                     ),
                     child: const Center(
-                      child: Text('📦', style: TextStyle(fontSize: 50)),
+                      child: Text('📱', style: TextStyle(fontSize: 50)),
                     ),
                   ),
                   const SizedBox(height: 28),

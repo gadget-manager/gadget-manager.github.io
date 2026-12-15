@@ -1,5 +1,6 @@
 // lib/screens/detail_screen.dart
 
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -90,19 +91,10 @@ class _DetailScreenState extends State<DetailScreen> {
     return Scaffold(
       body: CustomScrollView(
         slivers: [
-          // 画像スライダー
           SliverAppBar(
-            expandedHeight: 154,
             pinned: true,
             backgroundColor: Colors.white,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _ImageSlider(
-                urls: g.imageUrls,
-                emoji: category.emoji,
-                currentIndex: _imgIndex,
-                onChanged: (i) => setState(() => _imgIndex = i),
-              ),
-            ),
+            surfaceTintColor: Colors.white,
             actions: [
               IconButton(
                 tooltip: '編集',
@@ -115,6 +107,16 @@ class _DetailScreenState extends State<DetailScreen> {
                 onPressed: () => _confirmDelete(g),
               ),
             ],
+          ),
+
+          // 画像：横幅は画面に合わせ、比率そのまま全体を表示（高さは最大300px）
+          SliverToBoxAdapter(
+            child: _ImageSlider(
+              urls: g.imageUrls,
+              emoji: category.emoji,
+              currentIndex: _imgIndex,
+              onChanged: (i) => setState(() => _imgIndex = i),
+            ),
           ),
 
           SliverToBoxAdapter(
@@ -150,7 +152,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
                   // ─── ステータスボタン（持ってる／欲しい／検討中）──────
                   _StatusQuickButtons(gadget: g),
-                  // 今持ってるもの ⇄ 過去に持ってたもの
+                  // 今持ってる ⇄ 過去に持ってた
                   _PastMoveButton(gadget: g),
                   const SizedBox(height: 14),
 
@@ -351,9 +353,10 @@ class _DetailScreenState extends State<DetailScreen> {
                 if (g.status == GadgetStatus.owned ||
                     g.status == GadgetStatus.planToSell ||
                     g.status == GadgetStatus.custom) ...[
+                  // 主要ボタン（ブルー塗り）
                   SizedBox(
                     width: double.infinity,
-                    height: 50,
+                    height: kButtonHeight,
                     child: ElevatedButton.icon(
                       onPressed: () =>
                           openGadgetForm(context, gadget: g, openSaleMode: true),
@@ -367,16 +370,10 @@ class _DetailScreenState extends State<DetailScreen> {
                   children: [
                     Expanded(
                       child: SizedBox(
-                        height: 50,
-                        // 左上の←と同じく、この画面を閉じて一覧に戻る
-                        child: FilledButton.icon(
+                        height: kButtonHeight,
+                        // 左上の←と同じく、この画面を閉じて一覧に戻る（サブボタン）
+                        child: OutlinedButton.icon(
                           onPressed: () => Navigator.maybePop(context),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            // 編集ボタン（OutlinedButton）と同じ角丸
-                            shape: const StadiumBorder(),
-                          ),
                           icon: const Icon(Icons.close),
                           label: const Text('閉じる'),
                         ),
@@ -385,10 +382,9 @@ class _DetailScreenState extends State<DetailScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: SizedBox(
-                        height: 50,
+                        height: kButtonHeight,
                         child: OutlinedButton.icon(
                           onPressed: () => openGadgetForm(context, gadget: g),
-                          style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
                           icon: const Icon(Icons.edit_outlined),
                           label: const Text('編集'),
                         ),
@@ -407,7 +403,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
 // ─── サブウィジェット ────────────────────────────────────────────────────────
 
-class _ImageSlider extends StatelessWidget {
+class _ImageSlider extends StatefulWidget {
   final List<String> urls;
   final String emoji;
   final int currentIndex;
@@ -421,67 +417,150 @@ class _ImageSlider extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    // 画像は横幅いっぱい・比率を保って切り抜き（cover）。画像がないときだけグレーのプレースホルダー。
-    final Widget content = urls.isEmpty
-        ? _placeholder(Text(emoji, style: const TextStyle(fontSize: 56)))
-        : Stack(
-            fit: StackFit.expand,
-            children: [
-              PageView.builder(
-                itemCount: urls.length,
-                onPageChanged: onChanged,
-                itemBuilder: (_, i) => GadgetImage(
-                  data: urls[i],
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
-                  placeholder: (_) => _placeholder(const SizedBox.shrink()),
-                  errorWidget: (_, __) =>
-                      _placeholder(Icon(Icons.broken_image_outlined, size: 40, color: Colors.grey.shade500)),
-                ),
-              ),
-              if (urls.length > 1)
-                Positioned(
-                  bottom: 12,
-                  left: 0,
-                  right: 0,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      urls.length,
-                      (i) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: i == currentIndex ? 16 : 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: i == currentIndex ? AppColors.accent : Colors.white70,
-                          borderRadius: BorderRadius.circular(3),
-                          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
+  State<_ImageSlider> createState() => _ImageSliderState();
+}
 
-    // 画像を2行分ほど下に配置し、上部のツールバー領域と視覚的に分離する。
-    return Column(
-      children: [
-        const SizedBox(height: 44),
-        Expanded(child: content),
-      ],
-    );
+/// 画像は切り抜かず（contain）元の比率で全体を表示する。
+/// 横幅は画面に合わせ、高さは表示中の画像の比率から決める（最大300px）。
+class _ImageSliderState extends State<_ImageSlider> {
+  static const _maxHeight = 300.0;
+  static const _placeholderHeight = 160.0;
+
+  List<ImageProvider> _providers = [];
+  final Map<int, double> _aspect = {};  // 画像index → 横/縦
+  final List<(ImageStream, ImageStreamListener)> _streams = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  Widget _placeholder(Widget child) => Container(
+  @override
+  void didUpdateWidget(_ImageSlider old) {
+    super.didUpdateWidget(old);
+    if (!_sameList(old.urls, widget.urls)) {
+      _dispose();
+      _aspect.clear();
+      _load();
+    }
+  }
+
+  static bool _sameList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _load() {
+    _providers = [];
+    for (final (i, url) in widget.urls.indexed) {
+      try {
+        final provider = gadgetImageProvider(url);
+        _providers.add(provider);
+        final stream = provider.resolve(ImageConfiguration.empty);
+        final listener = ImageStreamListener(
+          (info, _) {
+            if (!mounted || info.image.height == 0) return;
+            setState(() => _aspect[i] = info.image.width / info.image.height);
+          },
+          onError: (_, __) {},
+        );
+        stream.addListener(listener);
+        _streams.add((stream, listener));
+      } catch (_) {
+        _providers.add(MemoryImage(Uint8List(0)));
+      }
+    }
+  }
+
+  void _dispose() {
+    for (final (stream, listener) in _streams) {
+      stream.removeListener(listener);
+    }
+    _streams.clear();
+  }
+
+  @override
+  void dispose() {
+    _dispose();
+    super.dispose();
+  }
+
+  Widget _placeholder(Widget child, {double? height}) => Container(
         width: double.infinity,
+        height: height,
         color: Colors.grey.shade200,
         alignment: Alignment.center,
         child: child,
       );
+
+  @override
+  Widget build(BuildContext context) {
+    final urls = widget.urls;
+    // 画像がないときだけグレーのプレースホルダー
+    if (urls.isEmpty) {
+      return _placeholder(Text(widget.emoji, style: const TextStyle(fontSize: 56)),
+          height: _placeholderHeight);
+    }
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final index = widget.currentIndex.clamp(0, urls.length - 1);
+      final aspect = _aspect[index];
+      final height = aspect == null
+          ? _placeholderHeight
+          : (width / aspect).clamp(80.0, _maxHeight);
+
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        height: height,
+        width: double.infinity,
+        color: AppColors.surface,  // 画面の背景色と同じ
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              itemCount: urls.length,
+              onPageChanged: widget.onChanged,
+              itemBuilder: (_, i) => Image(
+                image: _providers[i],
+                fit: BoxFit.contain,
+                width: double.infinity,
+                height: double.infinity,
+                errorBuilder: (_, __, ___) => _placeholder(
+                    Icon(Icons.broken_image_outlined, size: 40, color: Colors.grey.shade500)),
+              ),
+            ),
+            if (urls.length > 1)
+              Positioned(
+                bottom: 10,
+                left: 0,
+                right: 0,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(
+                    urls.length,
+                    (i) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: i == widget.currentIndex ? 16 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: i == widget.currentIndex ? AppColors.blue : Colors.black26,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+  }
 }
 
 class _SectionTitle extends StatelessWidget {
@@ -500,14 +579,23 @@ class _InfoGrid extends StatelessWidget {
   const _InfoGrid({required this.children});
   @override
   Widget build(BuildContext context) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 8,
-      mainAxisSpacing: 8,
-      childAspectRatio: 2.4,
-      children: children,
+    // 2列。高さは中身に合わせる（固定比率のグリッドだと余白が空きすぎるため）
+    return Column(
+      children: [
+        for (var i = 0; i < children.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: 6),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: children[i]),
+                const SizedBox(width: 6),
+                Expanded(child: i + 1 < children.length ? children[i + 1] : const SizedBox()),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -519,14 +607,14 @@ class _InfoBox extends StatelessWidget {
   const _InfoBox(this.label, this.value, {this.bg = const Color(0xFFF8F9FA), this.valueColor});
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Text(label, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-        const SizedBox(height: 2),
+        const SizedBox(height: 1),
         Text(value,
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: valueColor ?? AppColors.primary),
             maxLines: 1,
@@ -572,9 +660,11 @@ class _ProductLinkButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isAmazon = UrlFetchService.isAmazonUrl(url);
+    // 「売却を記録」（ブルー塗り）と並んでも強すぎないよう、白背景＋ブルー文字＋ブルー枠
     return SizedBox(
       width: double.infinity,
-      child: ElevatedButton.icon(
+      height: kButtonHeight,
+      child: OutlinedButton.icon(
         onPressed: () async {
           final uri = Uri.tryParse(url);
           if (uri != null && await canLaunchUrl(uri)) {
@@ -583,10 +673,9 @@ class _ProductLinkButton extends StatelessWidget {
         },
         icon: const Icon(Icons.open_in_new, size: 18),
         label: Text(isAmazon ? 'Amazonで見る' : '商品ページを見る'),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.accent,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 12),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.blue,
+          side: const BorderSide(color: AppColors.blue),
         ),
       ),
     );
@@ -609,45 +698,52 @@ class _StatusQuickButtons extends StatelessWidget {
     final gp = context.read<GadgetProvider>();
     final uid = context.read<AuthProvider>().uid;
 
-    return Row(
-      children: _options.map((opt) {
-        final (status, label, emoji) = opt;
-        final selected = gadget.status == status;
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3),
+    // 薄いグレーの角丸バーの中で、選択中だけ白背景＋薄い影
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.segmentBg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: _options.map((opt) {
+          final (status, label, emoji) = opt;
+          final selected = gadget.status == status;
+          return Expanded(
             child: GestureDetector(
-              onTap: uid == null
+              behavior: HitTestBehavior.opaque,
+              onTap: uid == null || selected
                   ? null
                   : () => gp.updateGadget(
                       uid, gadget.copyWith(status: status, customStatus: null), []),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: selected ? AppColors.primary : Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: selected ? AppColors.primary : Colors.grey.shade200),
+                  color: selected ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: selected
+                      ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 4, offset: const Offset(0, 1))]
+                      : null,
                 ),
                 child: Center(
                   child: Text('$emoji $label',
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: selected ? Colors.white : Colors.black54,
+                        fontSize: 13,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? AppColors.navy : AppColors.segmentText,
                       )),
                 ),
               ),
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 }
 
-/// 今持ってるもの（売る予定も含む）→「過去に持ってたものに移動」、
-/// 過去に持ってた →「今持ってるものに戻す」
 class _PastMoveButton extends StatelessWidget {
   final Gadget gadget;
   const _PastMoveButton({required this.gadget});
@@ -659,9 +755,9 @@ class _PastMoveButton extends StatelessWidget {
     final String label;
     final IconData icon;
     if (s == GadgetStatus.owned || s == GadgetStatus.custom || s == GadgetStatus.planToSell) {
-      to = GadgetStatus.pastOwned; label = '過去に持ってたものに移動'; icon = Icons.archive_outlined;
+      to = GadgetStatus.pastOwned; label = '過去に持ってたに移動'; icon = Icons.archive_outlined;
     } else if (s == GadgetStatus.pastOwned) {
-      to = GadgetStatus.owned; label = '今持ってるものに戻す'; icon = Icons.unarchive_outlined;
+      to = GadgetStatus.owned; label = '今持ってるに戻す'; icon = Icons.unarchive_outlined;
     } else {
       return const SizedBox.shrink();
     }
@@ -669,6 +765,7 @@ class _PastMoveButton extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8),
       child: SizedBox(
         width: double.infinity,
+        height: kButtonHeight,
         child: OutlinedButton.icon(
           onPressed: () async {
             final uid = context.read<AuthProvider>().uid;
@@ -677,13 +774,8 @@ class _PastMoveButton extends StatelessWidget {
             await context.read<GadgetProvider>().updateGadget(
                 uid, gadget.copyWith(status: to, customStatus: null), []);
             messenger.showSnackBar(SnackBar(content: Text(
-                to == GadgetStatus.pastOwned ? '過去に持ってたものに移動しました' : '今持ってるものに戻しました')));
+                to == GadgetStatus.pastOwned ? '過去に持ってたに移動しました' : '今持ってるに戻しました')));
           },
-          style: OutlinedButton.styleFrom(
-            shape: const StadiumBorder(),
-            foregroundColor: const Color(0xFF4b5563),
-            side: BorderSide(color: Colors.grey.shade300),
-          ),
           icon: Icon(icon, size: 18),
           label: Text(label),
         ),

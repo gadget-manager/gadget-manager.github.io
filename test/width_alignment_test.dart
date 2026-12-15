@@ -5,6 +5,7 @@
 //   flutter test test/width_alignment_test.dart --update-goldens \
 //     --dart-define=LAYOUT_SHOTS=<出力先の絶対パス>
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gadget_manager/models/gadget.dart';
 import 'package:gadget_manager/models/gadget_groups.dart';
+import 'package:gadget_manager/widgets/mobile/mobile_bottom_nav.dart';
 import 'package:gadget_manager/providers/auth_provider.dart';
 import 'package:gadget_manager/providers/category_provider.dart';
 import 'package:gadget_manager/providers/gadget_provider.dart';
@@ -200,7 +202,7 @@ void main() {
 
       final area = tester.getRect(find.byType(DetailScreen));
       final e = _edges(area.left, area.width);
-      final close = find.widgetWithText(FilledButton, '閉じる');
+      final close = find.widgetWithText(OutlinedButton, '閉じる');
       final edit = find.widgetWithText(OutlinedButton, '編集');
       expect(close, findsOneWidget);
       expect(edit, findsOneWidget);
@@ -211,6 +213,27 @@ void main() {
       expect(cr.center.dx, lessThan(er.center.dx)); // 左：閉じる、右：編集
       final sell = tester.getRect(find.widgetWithText(ElevatedButton, '売却を記録'));
       _expectEdges(sell, e, '売却を記録');
+      // ボタンは高さ44・角丸12。主要＝ブルー塗り、サブ＝白背景＋グレー枠＋ネイビー文字
+      expect(sell.height, moreOrLessEquals(kButtonHeight, epsilon: 0.5));
+      expect(cr.height, moreOrLessEquals(kButtonHeight, epsilon: 0.5));
+      ButtonStyle styleOf(Finder f) {
+        final b = tester.widget<ButtonStyleButton>(
+            find.ancestor(of: f, matching: find.bySubtype<ButtonStyleButton>()).first);
+        final theme = Theme.of(tester.element(f));
+        final base = b is ElevatedButton
+            ? theme.elevatedButtonTheme.style!
+            : theme.outlinedButtonTheme.style!;
+        return (b.style ?? const ButtonStyle()).merge(base);
+      }
+      final sellStyle = styleOf(find.text('売却を記録'));
+      expect(sellStyle.backgroundColor!.resolve({}), AppColors.blue);
+      expect(sellStyle.foregroundColor!.resolve({}), Colors.white);
+      final closeStyle = styleOf(find.text('閉じる'));
+      expect(closeStyle.backgroundColor!.resolve({}), Colors.white);
+      expect(closeStyle.foregroundColor!.resolve({}), AppColors.navy);
+      expect(closeStyle.side!.resolve({})!.color, AppColors.border);
+      expect((closeStyle.shape!.resolve({}) as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(kButtonRadius));
       expect(tester.takeException(), isNull);
       await _shot('detail_$w');
 
@@ -261,17 +284,25 @@ void main() {
       expect(find.descendant(of: detail, matching: find.text('モニター')), findsOneWidget);
       expect(find.descendant(of: detail, matching: find.text('その他')), findsNothing);
       expect(find.descendant(of: detail, matching: find.text('カスタム')), findsNothing);
-      // 画像：横幅いっぱい・cover（水色の背景なし）
+      // 画像：切り抜かず contain・横幅いっぱい（水色の背景なし）
       final photo = find.descendant(of: detail, matching: find.byType(Image)).first;
-      expect(tester.widget<Image>(photo).fit, BoxFit.cover);
+      expect(tester.widget<Image>(photo).fit, BoxFit.contain);
       expect(tester.getSize(photo).width, tester.getSize(detail).width);
       // テストでは画像のデコードが非同期なので、描画前に待つ
+      late Size natural;
       await tester.runAsync(() async {
         for (final e in find.byType(Image).evaluate()) {
           await precacheImage((e.widget as Image).image, e);
         }
+        final info = await _decodeSize((tester.widget<Image>(photo)).image);
+        natural = info;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pumpAndSettle();
+      // 高さは画像の比率どおり（上限300px）
+      final shown = tester.getSize(photo);
+      final expected = (shown.width * natural.height / natural.width).clamp(80.0, 300.0);
+      expect(shown.height, moreOrLessEquals(expected, epsilon: 1));
       expect(tester.takeException(), isNull);
       await _shot('detail_photo_$w');
     });
@@ -313,14 +344,14 @@ void main() {
     });
 
     for (final (status, mobileLabel, pcLabel) in [
-      ('Sony WH-1000XM5', '売る予定\nのもの', '売る予定のもの'),
-      ('iPad mini', '過去に\n持ってたもの', '過去に持ってたもの'),
+      ('Sony WH-1000XM5', '売る予定', '売る予定'),
+      ('iPad mini', '過去に持ってた', '過去に持ってた'),
     ]) {
       testWidgets('幅${w}px・$status（売る予定/売却済）の詳細にも削除ボタン', (tester) async {
         await _pumpHome(tester, width, height);
-        // 売却予定は「売る予定のもの」、売却済みは「過去に持ってたもの」タブ
+        // 売却予定は「売る予定」、売却済みは「過去に持ってた」タブ
         await tester.tap(isMobile
-            ? find.text(mobileLabel)
+            ? find.descendant(of: find.byType(MobileBottomNav), matching: find.text(mobileLabel))
             : find.descendant(
                 of: find.byKey(const ValueKey('homeTabs')),
                 matching: find.textContaining(pcLabel)));
@@ -333,14 +364,8 @@ void main() {
 
     // ── タブ・SUMMARY・内訳・不明 ─────────────────────────────
     Future<void> openTab(WidgetTester tester, GadgetGroup g) async {
-      final mobileLabels = {
-        GadgetGroup.owned: '今持ってる\nもの',
-        GadgetGroup.wanted: '欲しい\nもの',
-        GadgetGroup.toSell: '売る予定\nのもの',
-        GadgetGroup.past: '過去に\n持ってたもの',
-      };
       await tester.tap(isMobile
-          ? find.text(mobileLabels[g]!)
+          ? find.descendant(of: find.byType(MobileBottomNav), matching: find.text(g.label))
           : find.descendant(
               of: find.byKey(const ValueKey('homeTabs')),
               matching: find.textContaining(g.label)));
@@ -359,6 +384,8 @@ void main() {
             tester.getCenter(find.descendant(of: tabs, matching: find.textContaining(g.label))).dx,
         ];
         expect(xs, orderedEquals([...xs]..sort()));
+        expect([for (final g in GadgetGroup.values) g.label],
+            ['今持ってる', '欲しい物', '売る予定', '過去に持ってた']);
         expect(find.descendant(of: tabs, matching: find.textContaining('設定')), findsOneWidget);
       }
       // 今持ってるもの：件数／購入額合計（全部で6件）
@@ -396,7 +423,7 @@ void main() {
       await _shot('breakdown_$w');
     });
 
-    testWidgets('幅${w}px・過去に持ってたものへ移動して戻す', (tester) async {
+    testWidgets('幅${w}px・過去に持ってたへ移動して戻す', (tester) async {
       await _pumpHome(tester, width, height);
       final gp = tester.element(find.byType(HomeScreen)).read<GadgetProvider>();
       Gadget mac() => gp.unfiltered.firstWhere((g) => g.name == 'MacBook Air M3');
@@ -404,19 +431,20 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.runAsync(() async {
-        await tester.tap(find.text('過去に持ってたものに移動'));
+        await tester.tap(find.text('過去に持ってたに移動'));
         await Future<void>.delayed(const Duration(milliseconds: 300));
       });
       await tester.pumpAndSettle();
       expect(mac().status, GadgetStatus.pastOwned);
+      // 状態ボタンはセグメント風：どれも選択されていない（過去に持ってた）ので白背景なし
       // 詳細画面は最新の内容に更新される（バッジ・ボタンが切り替わる）
       expect(find.descendant(of: find.byType(DetailScreen), matching: find.text('過去に持ってた')),
           findsOneWidget);
-      expect(find.text('今持ってるものに戻す'), findsOneWidget);
+      expect(find.text('今持ってるに戻す'), findsOneWidget);
       await _shot('detail_past_$w');
 
       await tester.runAsync(() async {
-        await tester.tap(find.text('今持ってるものに戻す'));
+        await tester.tap(find.text('今持ってるに戻す'));
         await Future<void>.delayed(const Duration(milliseconds: 300));
       });
       await tester.pumpAndSettle();
@@ -471,4 +499,17 @@ void main() {
       await _shot('detail_unknown_$w');
     });
   }
+}
+
+/// 画像の元のサイズ（px）
+Future<Size> _decodeSize(ImageProvider provider) {
+  final c = Completer<Size>();
+  final stream = provider.resolve(ImageConfiguration.empty);
+  late ImageStreamListener l;
+  l = ImageStreamListener((info, _) {
+    stream.removeListener(l);
+    c.complete(Size(info.image.width.toDouble(), info.image.height.toDouble()));
+  });
+  stream.addListener(l);
+  return c.future;
 }

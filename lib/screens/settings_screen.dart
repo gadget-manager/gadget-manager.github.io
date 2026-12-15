@@ -382,7 +382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             children: [
               ListTile(
-                leading: const Text('📦', style: TextStyle(fontSize: 20)),
+                leading: const Text('📱', style: TextStyle(fontSize: 20)),
                 title: const Text(kAppName, style: TextStyle(fontSize: 14)),
                 subtitle: const Text('バージョン $kAppVersion',
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
@@ -391,7 +391,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   context: context,
                   applicationName: kAppName,
                   applicationVersion: kAppVersion,
-                  applicationIcon: const Text('📦', style: TextStyle(fontSize: 40)),
+                  applicationIcon: const Text('📱', style: TextStyle(fontSize: 40)),
                 ),
               ),
               Divider(height: 1, color: Colors.grey.shade200),

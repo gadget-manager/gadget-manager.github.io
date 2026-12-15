@@ -57,3 +57,10 @@ class GadgetImage extends StatelessWidget {
     );
   }
 }
+
+/// 画像データ（Base64 または URL）から ImageProvider を作る。
+/// 画像の縦横比を先に知りたいとき（詳細画面の高さ合わせ）に使う。
+ImageProvider gadgetImageProvider(String data) {
+  if (isBase64ImageData(data)) return MemoryImage(base64Decode(data));
+  return CachedNetworkImageProvider(data);
+}

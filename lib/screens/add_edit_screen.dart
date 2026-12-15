@@ -452,15 +452,12 @@ class _AddEditScreenState extends State<AddEditScreen>
   }
 
   Widget _buildSaveButton(GadgetProvider gp) {
+    // 主要ボタン：テーマのブルー塗り（角丸12・高さ44）
     return SizedBox(
       width: double.infinity,
-      height: 54,
+      height: kButtonHeight,
       child: ElevatedButton(
         onPressed: gp.saving ? null : _save,
-        style: ElevatedButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-        ),
         child: gp.saving
             ? const SizedBox(height: 20, width: 20,
                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
@@ -474,14 +471,10 @@ class _AddEditScreenState extends State<AddEditScreen>
       children: [
         Expanded(
           child: SizedBox(
-            height: 54,
+            height: kButtonHeight,
+            // サブボタン：テーマの白背景＋グレー枠＋ネイビー文字
             child: OutlinedButton(
               onPressed: () => Navigator.pop(context),
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
               child: const Text('閉じる'),
             ),
           ),
@@ -686,10 +679,10 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: sel ? AppColors.primary : Colors.white,
+                        color: sel ? AppColors.blue : Colors.white,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                            color: sel ? AppColors.primary : Colors.grey.shade200),
+                            color: sel ? AppColors.blue : AppColors.border),
                       ),
                       child: Text('${item.emoji} ${item.name}',
                         style: TextStyle(
@@ -736,10 +729,10 @@ class _BasicInfoTabState extends State<_BasicInfoTab> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: sel ? AppColors.primary : Colors.white,
+                        color: sel ? AppColors.blue : Colors.white,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                            color: sel ? AppColors.primary : Colors.grey.shade200),
+                            color: sel ? AppColors.blue : AppColors.border),
                       ),
                       child: Text('${item.emoji} ${item.name}',
                         style: TextStyle(
@@ -883,10 +876,10 @@ class _SaleInfoTabState extends State<_SaleInfoTab> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
-                    color: sel ? AppColors.primary : Colors.white,
+                    color: sel ? AppColors.blue : Colors.white,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                        color: sel ? AppColors.primary : Colors.grey.shade200),
+                        color: sel ? AppColors.blue : AppColors.border),
                   ),
                   child: Text('${p.emoji} ${p.name}',
                       style: TextStyle(
@@ -1100,9 +1093,9 @@ class _ShopChips extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: sel ? AppColors.primary : Colors.white,
+            color: sel ? AppColors.blue : Colors.white,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: sel ? AppColors.primary : Colors.grey.shade200),
+            border: Border.all(color: sel ? AppColors.blue : AppColors.border),
           ),
           child: Text('${p.emoji} ${p.name}',
               style: TextStyle(
@@ -1132,9 +1125,9 @@ class _UnknownChip extends StatelessWidget {
           ? const EdgeInsets.symmetric(horizontal: 14, vertical: 7)
           : const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: selected ? AppColors.primary : Colors.white,
+        color: selected ? AppColors.blue : Colors.white,
         borderRadius: BorderRadius.circular(large ? 20 : 16),
-        border: Border.all(color: selected ? AppColors.primary : Colors.grey.shade200),
+        border: Border.all(color: selected ? AppColors.blue : AppColors.border),
       ),
       child: Text('❓ 不明',
           style: TextStyle(

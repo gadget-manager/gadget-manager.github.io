@@ -10,10 +10,10 @@ enum GadgetGroup { owned, wanted, toSell, past }
 extension GadgetGroupExt on GadgetGroup {
   String get label {
     switch (this) {
-      case GadgetGroup.owned:  return '今持ってるもの';
-      case GadgetGroup.wanted: return '欲しいもの';
-      case GadgetGroup.toSell: return '売る予定のもの';
-      case GadgetGroup.past:   return '過去に持ってたもの';
+      case GadgetGroup.owned:  return '今持ってる';
+      case GadgetGroup.wanted: return '欲しい物';
+      case GadgetGroup.toSell: return '売る予定';
+      case GadgetGroup.past:   return '過去に持ってた';
     }
   }
 

@@ -11,7 +11,18 @@ class AppColors {
   static const loss      = Color(0xFFdc2626);
   static const planBadge = Color(0xFF854d0e);
   static const star      = Color(0xFFF5B301);  // 評価の星（ゴールド）
+
+  // ── ボタン・チップ用（黒の塗りつぶしは使わない）──
+  static const navy        = Color(0xFF1F2557);  // サブボタン・選択中セグメントの文字
+  static const blue        = Color(0xFF4A7FDB);  // 主要ボタン・選択中チップの塗り
+  static const border      = Color(0xFFE5E7EB);  // サブボタン・未選択チップの枠
+  static const segmentBg   = Color(0xFFF2F2F7);  // セグメントコントロールの背景
+  static const segmentText = Color(0xFF8E8E93);  // 未選択セグメントの文字
 }
+
+/// ボタンの共通寸法
+const double kButtonHeight = 44;
+const double kButtonRadius = 12;
 
 class AppTheme {
   static ThemeData get theme => ThemeData(
@@ -48,13 +59,35 @@ class AppTheme {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       hintStyle: const TextStyle(color: Color(0xFFBBBBBB)),
     ),
+    // 主要ボタン（保存する／売却を記録など）：ブルーの塗り＋白文字
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.blue,
         foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        elevation: 0,
+        minimumSize: const Size(64, kButtonHeight),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kButtonRadius)),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.blue,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kButtonRadius)),
+      ),
+    ),
+    // サブボタン（閉じる／編集など）：白背景＋薄いグレー枠＋ネイビー文字
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.navy,
+        side: const BorderSide(color: AppColors.border),
+        minimumSize: const Size(64, kButtonHeight),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kButtonRadius)),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
       ),
     ),
   );

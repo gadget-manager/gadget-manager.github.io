@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../screens/home_screen.dart' show HomeTab, HomeTabExt;
 import '../../utils/app_theme.dart';
 
-/// スマホ用の下部ナビ。今持ってるもの／欲しいもの／（登録）／売る予定のもの／過去に持ってたもの／設定。
+/// スマホ用の下部ナビ。今持ってる／欲しい物／（登録）／売る予定／過去に持ってた／設定。
 class MobileBottomNav extends StatelessWidget {
   final HomeTab current;
   final ValueChanged<HomeTab> onSelect;
@@ -27,10 +27,10 @@ class MobileBottomNav extends StatelessWidget {
 
   // 下部ナビは幅が狭いので、タブ名を2行に分けて表示する
   static const _navLabels = {
-    HomeTab.owned:    '今持ってる\nもの',
-    HomeTab.plan:     '欲しい\nもの',
-    HomeTab.sale:     '売る予定\nのもの',
-    HomeTab.past:     '過去に\n持ってたもの',
+    HomeTab.owned:    '今持ってる',
+    HomeTab.plan:     '欲しい物',
+    HomeTab.sale:     '売る予定',
+    HomeTab.past:     '過去に持ってた',
     HomeTab.settings: '設定',
   };
 

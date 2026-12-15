@@ -29,7 +29,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 /// 上部タブ（PC）・下部ナビ（スマホ）で共通のタブ。
-/// 並び順：今持ってるもの／欲しいもの／売る予定のもの／過去に持ってたもの／設定
+/// 並び順：今持ってる／欲しい物／売る予定／過去に持ってた／設定
 enum HomeTab { owned, plan, sale, past, settings }
 
 extension HomeTabExt on HomeTab {
@@ -137,7 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          const Text('📦 ガジェット記録',
+          const Text('📱 ガジェット記録',
               style: TextStyle(
                   fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.primary)),
           const Spacer(),
@@ -331,7 +331,7 @@ class PlanTabBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const _GadgetTabBody(
       group: GadgetGroup.wanted,
-      select: planGadgets, emptyMessage: '欲しいものはまだありません');
+      select: planGadgets, emptyMessage: '欲しい物はまだありません');
 }
 
 class SaleTabBody extends StatelessWidget {

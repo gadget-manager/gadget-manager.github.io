@@ -265,7 +265,7 @@ class _EditableItemListState extends State<EditableItemList> {
               FilledButton(
                 onPressed: _add,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: AppColors.blue,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
