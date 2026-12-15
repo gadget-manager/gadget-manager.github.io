@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/gadget.dart';
+import '../models/gadget_groups.dart';
 import '../providers/auth_provider.dart';
 import '../providers/category_provider.dart';
 import '../providers/gadget_provider.dart';
@@ -152,15 +153,16 @@ class _DetailScreenState extends State<DetailScreen> {
 
                   // ─── ステータスボタン（持ってる／欲しい／検討中）──────
                   _StatusQuickButtons(gadget: g),
-                  // 今持ってる ⇄ 過去に持ってた
-                  _PastMoveButton(gadget: g),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
 
                   // ─── Amazonで見る ────────────────────────────────
                   if (g.productUrl != null) ...[
                     _ProductLinkButton(url: g.productUrl!),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                   ],
+
+                  // ─── 売却を記録｜過去に持ってたに移動（今持ってるに戻す）──
+                  _ActionRow(gadget: g),
 
                   // ─── ガジェット情報 ──────────────────────────────
                   _SectionTitle('ガジェット情報'),
@@ -342,7 +344,6 @@ class _DetailScreenState extends State<DetailScreen> {
         ],
       ),
       // 下部ボタン：左「閉じる」・右「編集」を半分ずつ。
-      // 所有中・売却予定・カスタムの場合は、その上に「売却を記録」を表示。
       bottomNavigationBar: SafeArea(
         child: ContentWidth(
           child: Padding(
@@ -350,22 +351,6 @@ class _DetailScreenState extends State<DetailScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (g.status == GadgetStatus.owned ||
-                    g.status == GadgetStatus.planToSell ||
-                    g.status == GadgetStatus.custom) ...[
-                  // 主要ボタン（ブルー塗り）
-                  SizedBox(
-                    width: double.infinity,
-                    height: kButtonHeight,
-                    child: ElevatedButton.icon(
-                      onPressed: () =>
-                          openGadgetForm(context, gadget: g, openSaleMode: true),
-                      icon: const Icon(Icons.sell_outlined),
-                      label: const Text('売却を記録'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
                 Row(
                   children: [
                     Expanded(
@@ -528,6 +513,7 @@ class _ImageSliderState extends State<_ImageSlider> {
               itemBuilder: (_, i) => Image(
                 image: _providers[i],
                 fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
                 width: double.infinity,
                 height: double.infinity,
                 errorBuilder: (_, __, ___) => _placeholder(
@@ -744,43 +730,61 @@ class _StatusQuickButtons extends StatelessWidget {
   }
 }
 
-class _PastMoveButton extends StatelessWidget {
+/// 「売却を記録」と「過去に持ってたに移動／今持ってるに戻す」を横に並べる。
+/// 売却済みは記録が終わっているので「今持ってるに戻す」だけ。欲しい物には出さない。
+class _ActionRow extends StatelessWidget {
   final Gadget gadget;
-  const _PastMoveButton({required this.gadget});
+  const _ActionRow({required this.gadget});
 
   @override
   Widget build(BuildContext context) {
     final s = gadget.status;
-    final GadgetStatus to;
-    final String label;
-    final IconData icon;
-    if (s == GadgetStatus.owned || s == GadgetStatus.custom || s == GadgetStatus.planToSell) {
-      to = GadgetStatus.pastOwned; label = '過去に持ってたに移動'; icon = Icons.archive_outlined;
-    } else if (s == GadgetStatus.pastOwned) {
-      to = GadgetStatus.owned; label = '今持ってるに戻す'; icon = Icons.unarchive_outlined;
-    } else {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: SizedBox(
-        width: double.infinity,
-        height: kButtonHeight,
-        child: OutlinedButton.icon(
-          onPressed: () async {
-            final uid = context.read<AuthProvider>().uid;
-            if (uid == null) return;
-            final messenger = ScaffoldMessenger.of(context);
-            await context.read<GadgetProvider>().updateGadget(
-                uid, gadget.copyWith(status: to, customStatus: null), []);
-            messenger.showSnackBar(SnackBar(content: Text(
-                to == GadgetStatus.pastOwned ? '過去に持ってたに移動しました' : '今持ってるに戻しました')));
-          },
-          icon: Icon(icon, size: 18),
-          label: Text(label),
-        ),
+    final isPast = groupOf(gadget) == GadgetGroup.past;
+    if (groupOf(gadget) == GadgetGroup.wanted) return const SizedBox.shrink();
+
+    // 半分の幅でも文字が切れないよう、余白と文字を少し小さくする
+    const padding = EdgeInsets.symmetric(horizontal: 8);
+    const textStyle = TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
+    Widget label(String text) =>
+        FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
+
+    return SizedBox(
+      height: kButtonHeight,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (s != GadgetStatus.sold) ...[
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () => openGadgetForm(context, gadget: gadget, openSaleMode: true),
+                style: ElevatedButton.styleFrom(padding: padding, textStyle: textStyle),
+                icon: const Icon(Icons.sell_outlined, size: 16),
+                label: label('売却を記録'),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => _move(context, isPast ? GadgetStatus.owned : GadgetStatus.pastOwned),
+              style: OutlinedButton.styleFrom(padding: padding, textStyle: textStyle),
+              icon: Icon(isPast ? Icons.unarchive_outlined : Icons.archive_outlined, size: 16),
+              label: label(isPast ? '今持ってるに戻す' : '過去に持ってたに移動'),
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  Future<void> _move(BuildContext context, GadgetStatus to) async {
+    final uid = context.read<AuthProvider>().uid;
+    if (uid == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    await context.read<GadgetProvider>().updateGadget(
+        uid, gadget.copyWith(status: to, customStatus: null), []);
+    messenger.showSnackBar(SnackBar(content: Text(
+        to == GadgetStatus.pastOwned ? '過去に持ってたに移動しました' : '今持ってるに戻しました')));
   }
 }
 

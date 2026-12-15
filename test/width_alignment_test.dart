@@ -211,8 +211,16 @@ void main() {
       expect(er.right, moreOrLessEquals(e.$2, epsilon: 0.5));
       expect(cr.width, moreOrLessEquals(er.width, epsilon: 0.5));
       expect(cr.center.dx, lessThan(er.center.dx)); // 左：閉じる、右：編集
+      // 「売却を記録」「過去に持ってたに移動」は状態ボタンの下に半分ずつ・間隔8px
       final sell = tester.getRect(find.widgetWithText(ElevatedButton, '売却を記録'));
-      _expectEdges(sell, e, '売却を記録');
+      final move = tester.getRect(find.widgetWithText(OutlinedButton, '過去に持ってたに移動'));
+      expect(sell.left, moreOrLessEquals(e.$1, epsilon: 0.5));
+      expect(move.right, moreOrLessEquals(e.$2, epsilon: 0.5));
+      expect(sell.width, moreOrLessEquals(move.width, epsilon: 0.5));
+      expect(move.left - sell.right, moreOrLessEquals(8, epsilon: 0.5));
+      expect(sell.top, move.top);
+      expect(sell.top, greaterThan(tester.getRect(find.textContaining('検討中')).bottom));
+      expect(sell.bottom, lessThan(tester.getRect(find.text('ガジェット情報')).top));
       // ボタンは高さ44・角丸12。主要＝ブルー塗り、サブ＝白背景＋グレー枠＋ネイビー文字
       expect(sell.height, moreOrLessEquals(kButtonHeight, epsilon: 0.5));
       expect(cr.height, moreOrLessEquals(kButtonHeight, epsilon: 0.5));
@@ -287,6 +295,7 @@ void main() {
       // 画像：切り抜かず contain・横幅いっぱい（水色の背景なし）
       final photo = find.descendant(of: detail, matching: find.byType(Image)).first;
       expect(tester.widget<Image>(photo).fit, BoxFit.contain);
+      expect(tester.widget<Image>(photo).filterQuality, FilterQuality.high);
       expect(tester.getSize(photo).width, tester.getSize(detail).width);
       // テストでは画像のデコードが非同期なので、描画前に待つ
       late Size natural;
@@ -450,6 +459,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(mac().status, GadgetStatus.owned);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('幅${w}px・売却済みは「今持ってるに戻す」だけ、戻した後に編集しても売却済みに戻らない', (tester) async {
+      await _pumpHome(tester, width, height);
+      final gp = tester.element(find.byType(HomeScreen)).read<GadgetProvider>();
+      Gadget ipad() => gp.unfiltered.firstWhere((g) => g.name == 'iPad mini');
+      await openTab(tester, GadgetGroup.past);
+      await tester.tap(find.text('iPad mini').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('売却を記録'), findsNothing);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('今持ってるに戻す'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(ipad().status, GadgetStatus.owned);
+      expect(ipad().saleInfo!.salePrice, 60000); // 売却の記録は消えない
+      await _shot('detail_restored_$w');
+      // お知らせ（SnackBar）が消えるまで待つ
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(OutlinedButton, '編集'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('💾 保存する'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(AddEditScreen), findsNothing);
+      expect(ipad().status, GadgetStatus.owned);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('幅${w}px・商品リンクがあるときの並び順', (tester) async {
+      await _pumpHome(tester, width, height);
+      final gp = tester.element(find.byType(HomeScreen)).read<GadgetProvider>();
+      final mac = gp.unfiltered.firstWhere((g) => g.name == 'MacBook Air M3');
+      await tester.runAsync(() async {
+        await gp.updateGadget('u1',
+            mac.copyWith(productUrl: 'https://www.amazon.co.jp/dp/B000000000'), []);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MacBook Air M3'));
+      await tester.pumpAndSettle();
+      double y(String t) => tester.getCenter(find.textContaining(t).last).dy;
+      final ys = [for (final t in ['検討中', 'Amazonで見る', '売却を記録', 'ガジェット情報', '閉じる']) y(t)];
+      expect(ys, orderedEquals([...ys]..sort()));
+      expect(tester.takeException(), isNull);
+      await _shot('detail_link_$w');
     });
 
     testWidgets('幅${w}px・価格を「不明」にして保存→詳細にすぐ反映', (tester) async {

@@ -15,6 +15,7 @@ import '../providers/status_provider.dart';
 import '../utils/app_theme.dart';
 import '../utils/breakpoint.dart';
 import '../utils/clipboard_image.dart';
+import '../utils/image_compress.dart';
 import '../utils/paste_probe.dart';
 import '../utils/responsive_nav.dart';
 import '../utils/formatters.dart';
@@ -221,11 +222,18 @@ class _AddEditScreenState extends State<AddEditScreen>
       return;
     }
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: source, imageQuality: 80);
-    if (picked != null) {
-      final bytes = await picked.readAsBytes();
-      setState(() => _newImageFiles.add(bytes));
+    // まず端末側で2400pxまで縮めて写真の向きも直し（大きい写真でも重くならない）、
+    // そのあと compressImage で1200px・品質85に仕上げる
+    final picked = await picker.pickImage(
+        source: source, maxWidth: 2400, maxHeight: 2400, imageQuality: 95);
+    if (picked == null) return;
+    final compressed = await compressImage(await picked.readAsBytes());
+    if (!mounted) return;
+    if (compressed == null) {
+      _showSnack('この画像は読み込めませんでした');
+      return;
     }
+    setState(() => _newImageFiles.add(compressed));
   }
 
   // ── クリップボードから貼り付け ─────────────────
@@ -271,7 +279,7 @@ class _AddEditScreenState extends State<AddEditScreen>
       _showSnack('クリップボードに画像がありません');
       return;
     }
-    final compressed = compressPastedImage(raw);
+    final compressed = await compressImage(raw);
     if (compressed == null) {
       _showSnack('この画像は読み込めませんでした');
       return;
@@ -325,9 +333,12 @@ class _AddEditScreenState extends State<AddEditScreen>
     }
 
     // 売却記録モード、または売却情報を入れたら売却済みにする。
-    // ただし「売却予定」はそのまま（売却情報の金額＝売却予定額として使う）
+    // ただし「売却予定」はそのまま（売却情報の金額＝売却予定額として使う）。
+    // 前からある売却記録では変えない（「今持ってるに戻す」の後の編集で売却済みに戻らないように）
     final status = widget.openSaleMode ||
-            (saleInfo != null && _status != GadgetStatus.planToSell)
+            (saleInfo != null &&
+                widget.gadget?.saleInfo == null &&
+                _status != GadgetStatus.planToSell)
         ? GadgetStatus.sold
         : _status;
 
@@ -345,6 +356,11 @@ class _AddEditScreenState extends State<AddEditScreen>
       purchaseShop:    u(UnknownField.purchaseShop) ? '' : _purchaseShopCtrl.text.trim(),
       productUrl:      _urlCtrl.text.trim().isNotEmpty ? _urlCtrl.text.trim() : null,
       imageUrls:       _existingImageUrls,
+      // 1枚目の写真が変わらないときだけ、今のサムネイルを使い続ける（変わったら作り直す）
+      thumbnail:       _existingImageUrls.isNotEmpty &&
+              _existingImageUrls.first == widget.gadget?.imageUrls.firstOrNull
+          ? widget.gadget?.thumbnail
+          : null,
       tags:            List<String>.from(_tagList),
       rating:          _rating,
       memo:            _memoCtrl.text.trim().isNotEmpty ? _memoCtrl.text.trim() : null,
@@ -362,6 +378,8 @@ class _AddEditScreenState extends State<AddEditScreen>
         await gp.addGadget(uid, gadget, _newImageFiles);
       }
       if (mounted) Navigator.pop(context);
+    } on ImagesTooLargeException {
+      _showSnack('写真の合計サイズが大きすぎて保存できません。枚数を減らしてください');
     } on TimeoutException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

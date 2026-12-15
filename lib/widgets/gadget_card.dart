@@ -357,7 +357,7 @@ class _Thumbnail extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: GadgetImage(
-              data: gadget.imageUrls.first,
+              data: gadget.listImage!,
               width: size, height: size, fit: BoxFit.contain,
               placeholder: (_) => _EmojiBox(gadget: gadget, size: size, radius: radius),
               errorWidget: (_, __) => _EmojiBox(gadget: gadget, size: size, radius: radius),
@@ -399,7 +399,7 @@ class _GridImage extends StatelessWidget {
         height: 120, width: double.infinity,
         color: AppColors.accent.withOpacity(0.07),
         child: GadgetImage(
-          data: gadget.imageUrls.first,
+          data: gadget.listImage!,
           height: 120, width: double.infinity, fit: BoxFit.contain,
           placeholder: (_) => _GridPlaceholder(gadget: gadget),
           errorWidget: (_, __) => _GridPlaceholder(gadget: gadget),

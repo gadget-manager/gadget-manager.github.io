@@ -185,6 +185,10 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
       purchaseShop:    pick(CsvCol.purchaseShop, row.purchaseShop, (g) => g.purchaseShop),
       productUrl:      pick(CsvCol.productUrl, row.productUrl, (g) => g.productUrl),
       imageUrls:       images.take(5).toList(),
+      // 1枚目が変わらないときだけ、今のサムネイルを使い続ける
+      thumbnail:       images.isNotEmpty && images.first == existing?.imageUrls.firstOrNull
+          ? existing?.thumbnail
+          : null,
       tags:            pick(CsvCol.tags, row.tags, (g) => g.tags),
       rating:          pick(CsvCol.rating, row.rating, (g) => g.rating),
       memo:            pick(CsvCol.memo, row.memo, (g) => g.memo),

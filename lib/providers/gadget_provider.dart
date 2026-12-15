@@ -8,6 +8,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/gadget.dart';
+import '../utils/image_compress.dart';
 
 enum SortType { manual, newest, oldest, title, model }
 
@@ -174,8 +175,7 @@ class GadgetProvider extends ChangeNotifier {
     _saving = true;
     notifyListeners();
     try {
-      final encoded = _encodeImages(imageFiles);
-      final g = gadget.copyWith(imageUrls: encoded);
+      final g = await _withImages(gadget, _encodeImages(imageFiles));
       await _db
           .collection('users').doc(uid)
           .collection('gadgets')
@@ -193,7 +193,7 @@ class GadgetProvider extends ChangeNotifier {
     try {
       final newEncoded = _encodeImages(newImageFiles);
       final allImages = [...gadget.imageUrls, ...newEncoded];
-      final g = gadget.copyWith(imageUrls: allImages.take(5).toList());
+      final g = await _withImages(gadget, allImages.take(5).toList());
       await _db
           .collection('users').doc(uid)
           .collection('gadgets')
@@ -271,4 +271,31 @@ class GadgetProvider extends ChangeNotifier {
   // ── 画像エンコード（Base64。Firebase Storageは使用しない）──────
   List<String> _encodeImages(List<Uint8List> files) =>
       files.map(base64Encode).toList();
+
+  /// 写真を1ドキュメントの上限（1MB）に収め、一覧用のサムネイルを付ける。
+  Future<Gadget> _withImages(Gadget gadget, List<String> images) async {
+    // 文字などの項目の分と余裕を引いた残りが、写真に使える量
+    final base = _approxBytes(gadget.copyWith(imageUrls: const []).toMap());
+    final budget = 1048576 - 8 * 1024 - base;
+
+    var thumb = images.isEmpty ? null : gadget.thumbnail;
+    if (thumb == null && images.isNotEmpty && !images.first.startsWith('http')) {
+      try {
+        final bytes = await makeThumbnail(base64Decode(images.first));
+        if (bytes != null) thumb = base64Encode(bytes);
+      } catch (e) {
+        debugPrint('thumbnail failed: $e');  // 一覧では元の写真を表示する
+      }
+    }
+    final fitted = await fitImages(images, budget - (thumb?.length ?? 0));
+    return gadget.copyWith(imageUrls: fitted, thumbnail: thumb);
+  }
+
+  /// Firestoreに保存したときのおおよそのサイズ（バイト）
+  static int _approxBytes(Object? v) => switch (v) {
+        String s => utf8.encode(s).length + 1,
+        Map m => m.entries.fold(0, (n, e) => n + _approxBytes(e.key) + _approxBytes(e.value)),
+        Iterable l => l.fold(0, (n, e) => n + _approxBytes(e)),
+        _ => 16,
+      };
 }

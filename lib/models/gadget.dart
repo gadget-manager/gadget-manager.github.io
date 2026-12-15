@@ -151,6 +151,7 @@ class Gadget {
   final String purchaseShop;          // 空文字は未入力
   final String? productUrl;
   final List<String> imageUrls;
+  final String? thumbnail;            // 1枚目の写真のサムネイル（Base64・一覧カード用。なければnull）
   final List<String> tags;
   final int rating;                   // 評価（0〜5。0は未評価）
   final String? memo;
@@ -175,6 +176,7 @@ class Gadget {
     this.purchaseShop = '',
     this.productUrl,
     this.imageUrls = const [],
+    this.thumbnail,
     this.tags = const [],
     this.rating = 0,
     this.memo,
@@ -185,6 +187,9 @@ class Gadget {
     this.updatedAt,
     this.unknownFields = const {},
   }) : createdAt = createdAt ?? DateTime.now();
+
+  /// 一覧カードに出す画像。サムネイルがなければ1枚目の写真（写真なしはnull）
+  String? get listImage => imageUrls.isEmpty ? null : thumbnail ?? imageUrls.first;
 
   bool isUnknown(String field) => unknownFields.contains(field);
 
@@ -208,6 +213,7 @@ class Gadget {
     'purchaseShop':    purchaseShop,
     'productUrl':      productUrl,
     'imageUrls':       imageUrls,
+    'thumbnail':       imageUrls.isEmpty ? null : thumbnail,
     'tags':            tags,
     'rating':          rating,
     'memo':            memo,
@@ -245,6 +251,7 @@ class Gadget {
       purchaseShop:    d['purchaseShop'] ?? '',
       productUrl:      d['productUrl'],
       imageUrls:       List<String>.from(d['imageUrls'] ?? []),
+      thumbnail:       d['thumbnail'] as String?,
       tags:            List<String>.from(d['tags'] ?? []),
       // 評価追加前のデータはratingが無いので0（未評価）として読む
       rating:          ((d['rating'] as num?)?.toInt() ?? 0).clamp(0, 5),
@@ -275,6 +282,7 @@ class Gadget {
     String? purchaseShop,
     String? productUrl,
     List<String>? imageUrls,
+    String? thumbnail,
     List<String>? tags,
     int? rating,
     String? memo,
@@ -296,6 +304,7 @@ class Gadget {
     purchaseShop:    purchaseShop ?? this.purchaseShop,
     productUrl:      productUrl ?? this.productUrl,
     imageUrls:       imageUrls ?? this.imageUrls,
+    thumbnail:       thumbnail ?? this.thumbnail,
     tags:            tags ?? this.tags,
     rating:          rating ?? this.rating,
     memo:            memo ?? this.memo,
